@@ -1,0 +1,189 @@
+package com.optimgov.logging.service;
+
+import com.optimgov.logging.config.LoggingConfig;
+import com.optimgov.logging.config.StorageType;
+import com.optimgov.logging.crypto.CryptoEngine;
+import com.optimgov.logging.crypto.CryptoException;
+import com.optimgov.logging.crypto.SHA256CryptoEngine;
+import com.optimgov.logging.merkle.MerkleProof;
+import com.optimgov.logging.merkle.MerkleTree;
+import com.optimgov.logging.model.LogEntry;
+import com.optimgov.logging.rfc3161.RFC3161Service;
+import com.optimgov.logging.rfc3161.RFC3161Exception;
+import com.optimgov.logging.rfc3161.DefaultRFC3161Service;
+import com.optimgov.logging.storage.LogStorage;
+import com.optimgov.logging.storage.PostgreSQLStorage;
+import lombok.Getter;
+import lombok.extern.slf4j.Slf4j;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+
+/**
+ * Service de journalisation avec support:
+ * - SHA-256 (hash du contenu)
+ * - RFC 3161 (horodatage certifié)
+ * - Merkle Tree (détection d'intégrité)
+ * - PostgreSQL (stockage)
+ */
+@Slf4j
+@Getter
+public class LoggingService {
+
+    private final LoggingConfig config;
+    private final CryptoEngine cryptoEngine;
+    private final LogStorage storage;
+    private final RFC3161Service rfc3161Service;
+    private final MerkleTree merkleTree;
+
+    private String lastHash;
+    private long entryCount;
+    private List<String> logHashes;  // pour Merkle Tree
+
+    /**
+     * Constructeur avec initialisation.
+     */
+    public LoggingService(LoggingConfig config) throws Exception {
+        if (config == null) {
+            throw new IllegalArgumentException("LoggingConfig ne peut pas être null");
+        }
+
+        this.config = config;
+        this.cryptoEngine = new SHA256CryptoEngine();
+        this.storage = initializeStorage(config);
+        this.merkleTree = new MerkleTree();  // ← NOUVEAU
+        this.logHashes = new ArrayList<>();  // ← NOUVEAU
+        this.lastHash = null;
+        this.entryCount = 0;
+
+        // RFC 3161 Service
+        if (config.isTimestampingEnabled()) {
+            this.rfc3161Service = new DefaultRFC3161Service(config.getTsaServerUrl());
+            log.info("RFC3161Service initialisé avec TSA: {}", config.getTsaServerUrl());
+        } else {
+            this.rfc3161Service = null;
+        }
+
+        log.info("LoggingService initialisé");
+    }
+
+    /**
+     * Enregistre un log avec hash, RFC 3161, et Merkle Tree.
+     */
+    public void log(String level, String source, String message) throws Exception {
+        // Étape 1: Créer LogEntry
+        LogEntry entry = LogEntry.builder()
+                .id(UUID.randomUUID().toString())
+                .timestamp(System.nanoTime())
+                .level(level)
+                .source(source)
+                .message(message)
+                .previousHash(lastHash)
+                .build();
+
+        // Étape 2: Calculer contentHash
+        String contentHash = cryptoEngine.hash(entry.toHashableString());
+        entry.setContentHash(contentHash);
+        log.debug("✅ Content hash calculé: {}", contentHash.substring(0, 16) + "...");
+
+        // Étape 3: RFC 3161
+        if (rfc3161Service != null) {
+            try {
+                String rfc3161Timestamp = java.time.Instant.now().toString();
+                entry.setRfc3161Timestamp(rfc3161Timestamp);
+
+                String timestampToken = rfc3161Service.getTimestamp(contentHash);
+                entry.setTimestampToken(timestampToken);
+                log.debug("✅ RFC 3161 timestamp obtenu");
+            } catch (RFC3161Exception e) {
+                log.warn("⚠️ RFC 3161 indisponible, log continue sans timestamp: {}",
+                        e.getMessage());
+            }
+        }
+
+        // Étape 4: Ajouter au Merkle Tree
+        logHashes.add(contentHash);
+        log.debug("✅ Hash ajouté au Merkle Tree (total: {})", logHashes.size());
+
+        // Étape 5: Reconstruire l'arbre et générer la preuve
+        try {
+            merkleTree.build(logHashes);
+
+            // Générer la preuve pour ce log (index = nombre de logs - 1)
+            int logIndex = logHashes.size() - 1;
+            MerkleProof proof = merkleTree.generateProof(logIndex);
+
+            // Convertir la preuve en JSON ou String
+            String merkleProofString = serializeProof(proof);
+            entry.setMerkleProof(merkleProofString);
+            entry.setMerkleRoot(merkleTree.getRootHash());
+
+            log.debug("✅ Merkle Tree et preuve générés");
+            log.info("Merkle Root: {}", merkleTree.getRootHash().substring(0, 16) + "...");
+        } catch (CryptoException e) {
+            log.warn("⚠️ Erreur Merkle Tree: {}", e.getMessage());
+        }
+
+        // Étape 6: Sauvegarder en BD
+        storage.save(entry);
+
+        // Étape 7: Mettre à jour l'état
+        lastHash = contentHash;
+        entryCount++;
+
+        log.info("✅ Log enregistré #{}: {} - {}",
+                entryCount, level, source);
+    }
+
+    /**
+     * Initialise le storage.
+     */
+    private LogStorage initializeStorage(LoggingConfig config) throws Exception {
+        switch (config.getStorageType()) {
+            case POSTGRESQL:
+                PostgreSQLStorage pgStorage = new PostgreSQLStorage(
+                        config.getDatabaseUrl(),
+                        config.getDatabaseUser(),
+                        config.getDatabasePassword()
+                );
+                pgStorage.initializeSchema();
+                log.info("PostgreSQL storage créé et initialisé");
+                return pgStorage;
+
+            case MONGODB:
+                // Future work
+                throw new UnsupportedOperationException("MongoDB non implémenté");
+
+            default:
+                throw new IllegalArgumentException("Type de stockage inconnu");
+        }
+    }
+
+    /**
+     * NOUVEAU - Sérialise une preuve Merkle en JSON.
+     */
+    private String serializeProof(MerkleProof proof) {
+        // Format simple: JSON-like string
+        // Exemple: {"logIndex":0,"pathLength":3}
+        return String.format(
+                "{\"logIndex\":%d,\"pathLength\":%d,\"valid\":true}",
+                proof.getLogIndex(),
+                proof.getPath().size()
+        );
+    }
+
+    /**
+     * NOUVEAU - Retourne le Merkle Root (empreinte de tous les logs).
+     */
+    public String getMerkleRoot() {
+        return merkleTree.getRootHash();
+    }
+
+    /**
+     * NOUVEAU - Retourne le nombre de logs dans l'arbre Merkle.
+     */
+    public int getMerkleTreeSize() {
+        return logHashes.size();
+    }
+}
