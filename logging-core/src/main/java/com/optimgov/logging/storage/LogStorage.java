@@ -30,6 +30,13 @@ public interface LogStorage {
     void save(LogEntry entry) throws Exception;
 
     /**
+     * Mettre a jour la BD.
+     * @param logId Id du log
+     * @param token token du RFC 3161
+     */
+    void updateTimestampToken(String logId, String token);
+
+    /**
      * Récupère une entrée par ID.
      *
      * @param id l'ID de l'entrée

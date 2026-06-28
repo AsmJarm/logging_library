@@ -68,6 +68,7 @@ public class LogCommand implements Runnable {
                     .databasePassword(dbPassword)
                     .storageType(StorageType.POSTGRESQL)
                     .enableTimestamping(true)
+                    .tsaServerUrl("https://timestamp.sectigo.com")
                     .build();
 
             // Service

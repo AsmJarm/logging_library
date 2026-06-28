@@ -147,6 +147,24 @@ public class PostgreSQLStorage implements LogStorage {
     }
 
     /**
+     *
+     * @param logId Id du log
+     * @param token token du RFC 3161
+     */
+    public void updateTimestampToken(String logId, String token) {
+        String sql = "UPDATE log_entries SET timestamp_token = ? WHERE id = ?";
+        try (var conn = dataSource.getConnection();
+             var stmt = conn.prepareStatement(sql)) {
+            stmt.setString(1, token);
+            stmt.setString(2, logId);
+            stmt.executeUpdate();
+            log.debug("✅ Token RFC3161 mis à jour pour log {}", logId);
+        } catch (Exception e) {
+            log.warn("⚠️ Impossible de mettre à jour le token: {}", e.getMessage());
+        }
+    }
+
+    /**
      * Récupère une entrée par ID.
      *
      * @param id l'ID de l'entrée

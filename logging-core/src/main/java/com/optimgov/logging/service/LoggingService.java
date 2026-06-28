@@ -15,6 +15,7 @@ import com.optimgov.logging.storage.LogStorage;
 import com.optimgov.logging.storage.PostgreSQLStorage;
 import lombok.Getter;
 import lombok.extern.slf4j.Slf4j;
+import java.util.Comparator;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -52,8 +53,8 @@ public class LoggingService {
         this.config = config;
         this.cryptoEngine = new SHA256CryptoEngine();
         this.storage = initializeStorage(config);
-        this.merkleTree = new MerkleTree();  // ← NOUVEAU
-        this.logHashes = new ArrayList<>();  // ← NOUVEAU
+        this.merkleTree = new MerkleTree();
+        this.logHashes = new ArrayList<>();
         this.lastHash = null;
         this.entryCount = 0;
 
@@ -64,6 +65,11 @@ public class LoggingService {
         } else {
             this.rfc3161Service = null;
         }
+
+        // Charger le dernier hash depuis la BD
+        initializeFromExistingLogs();
+
+        log.info("LoggingService initialisé ({} logs existants)", entryCount);
 
         log.info("LoggingService initialisé");
     }
@@ -157,6 +163,48 @@ public class LoggingService {
 
             default:
                 throw new IllegalArgumentException("Type de stockage inconnu");
+        }
+    }
+
+    /**
+     * ✅ Charge le dernier hash depuis la BD
+     * pour maintenir le chaînage entre appels CLI
+     */
+    private void initializeFromExistingLogs() {
+        try {
+            List<LogEntry> existingLogs = storage.findAll();
+
+            if (existingLogs != null && !existingLogs.isEmpty()) {
+
+                // Trier par timestamp croissant
+                existingLogs.sort(Comparator.comparingLong(LogEntry::getTimestamp));
+
+                // Charger tous les hashes dans l'ordre
+                for (LogEntry entry : existingLogs) {
+                    if (entry.getContentHash() != null) {
+                        logHashes.add(entry.getContentHash());
+                    }
+                }
+
+                // ✅ Le dernier hash = previousHash du prochain log
+                lastHash = logHashes.get(logHashes.size() - 1);
+                entryCount = existingLogs.size();
+
+                // Reconstruire Merkle Tree
+                if (!logHashes.isEmpty()) {
+                    merkleTree.build(logHashes);
+                }
+
+                log.info("✅ {} logs existants chargés, dernier hash: {}...",
+                        existingLogs.size(),
+                        lastHash.substring(0, 16));
+
+            } else {
+                log.info("✅ Première utilisation - aucun log existant");
+            }
+
+        } catch (Exception e) {
+            log.warn("⚠️ Impossible de charger les logs existants: {}", e.getMessage());
         }
     }
 

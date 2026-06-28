@@ -2,13 +2,11 @@ package com.optimgov.logging.cli;
 
 import com.optimgov.logging.audit.AuditVerifier;
 import com.optimgov.logging.audit.TamperingReport;
+import com.optimgov.logging.audit.VerificationResult;
 import com.optimgov.logging.storage.PostgreSQLStorage;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
-/**
- * Commande: audit audit-all
- */
 @Command(
         name = "audit-all",
         description = "Auditer tous les logs",
@@ -16,25 +14,13 @@ import picocli.CommandLine.Option;
 )
 public class AuditAllCommand implements Runnable {
 
-    @Option(
-            names = {"-u", "--url"},
-            description = "URL de la BD",
-            defaultValue = "jdbc:postgresql://localhost:5432/audit_db"
-    )
+    @Option(names = {"-u", "--url"}, defaultValue = "jdbc:postgresql://localhost:5432/audit_db")
     private String dbUrl;
 
-    @Option(
-            names = {"-U", "--user"},
-            description = "Utilisateur BD",
-            defaultValue = "postgres"
-    )
+    @Option(names = {"-U", "--user"}, defaultValue = "postgres")
     private String dbUser;
 
-    @Option(
-            names = {"-P", "--password"},
-            description = "Mot de passe BD",
-            defaultValue = "postgres"
-    )
+    @Option(names = {"-P", "--password"}, defaultValue = "postgres")
     private String dbPassword;
 
     @Override
@@ -47,22 +33,57 @@ public class AuditAllCommand implements Runnable {
             TamperingReport report = verifier.auditAll();
             long duration = System.currentTimeMillis() - startTime;
 
-            System.out.println("\n" + verifier.analyzeTampering(report));
+            // ============ RÉSUMÉ GLOBAL ============
+            System.out.println("\n╔════════════════════════════════════════════╗");
+            System.out.println("║        RAPPORT D'AUDIT GLOBAL               ║");
+            System.out.println("╚════════════════════════════════════════════╝\n");
 
-            System.out.println("\n📊 STATISTIQUES:");
-            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
-            System.out.println("Total logs vérifiés: " + report.getTotalLogsVerified());
-            System.out.println("Logs valides: " + report.getValidLogs());
-            System.out.println("Logs invalides: " + report.getInvalidLogs());
-            System.out.println("Intégrité: " + String.format("%.1f%%", report.getIntegrityPercentage()));
-            System.out.println("État: " + report.getAuditStatus());
-            System.out.println("Durée: " + duration + " ms");
-            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━\n");
+            System.out.println("📊 STATISTIQUES:");
+            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+            System.out.println("Total logs vérifiés : " + report.getTotalLogsVerified());
+            System.out.println("Logs valides        : " + report.getValidLogs() + " ✅");
+            System.out.println("Logs invalides      : " + report.getInvalidLogs() + " ❌");
+            System.out.printf("Intégrité           : %.1f%%%n", report.getIntegrityPercentage());
+            System.out.println("État                : " + report.getAuditStatus());
+            System.out.println("Durée               : " + duration + " ms");
+            System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+            // ============ DÉTAIL DES LOGS INVALIDES ============
+            if (report.getInvalidLogs() > 0) {
+                System.out.println("\n🚨 LOGS INVALIDES DÉTECTÉS:");
+                System.out.println("━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━");
+
+                int count = 0;
+                for (VerificationResult result : report.getResults()) {
+                    if (!result.isValid()) {
+                        count++;
+                        System.out.println("\n[" + count + "] Log ID: " + result.getLogId());
+                        System.out.println("    Statut  : " + result.getStatus());
+                        System.out.println("    Problème: " + result.getMessage());
+
+                        if (result.getStoredHash() != null) {
+                            System.out.println("    Hash stocké   : " + result.getStoredHash().substring(0, 16) + "...");
+                        }
+                        if (result.getCalculatedHash() != null) {
+                            System.out.println("    Hash recalculé: " + result.getCalculatedHash().substring(0, 16) + "...");
+                        }
+                        if (result.getErrorDetails() != null) {
+                            System.out.println("    Détails: " + result.getErrorDetails());
+                        }
+                        System.out.println("    ─────────────────────────────────");
+                    }
+                }
+
+                System.out.println("\n⚠️  ACTION REQUISE: " + report.getInvalidLogs() +
+                        " log(s) ont été modifiés!");
+
+            } else {
+                System.out.println("\n✅ Tous les logs sont intègres - Aucune anomalie détectée!");
+            }
 
         } catch (Exception e) {
             System.err.println("❌ Erreur: " + e.getMessage());
             e.printStackTrace();
-            throw new RuntimeException(e);
         }
     }
 }

@@ -68,14 +68,13 @@ public class LogEntry {
      */
     public String toHashableString() {
         return String.format(
-                "%s|%d|%s|%s|%s|%s|%s",
+                "%s|%d|%s|%s|%s|%s",
                 this.id,
                 this.timestamp,
                 this.level,
                 this.source,
                 this.message,
-                this.previousHash,
-                this.rfc3161Timestamp != null ? this.rfc3161Timestamp : "null"
+                this.previousHash
         );
     }
 
