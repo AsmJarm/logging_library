@@ -1,50 +1,68 @@
 package com.optimgov.logging.rfc3161;
 
-import lombok.extern.slf4j.Slf4j;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.Base64;
 
 /**
- * Mock RFC 3161 Service pour les tests.
- *
- * Simule un vrai TSA sans faire d'appels réseau.
- * Utile pour les tests unitaires.
+ * Service Mock RFC 3161 pour les tests unitaires.
+ * Évite les appels réseau vers une TSA réelle (FreeTSA, DigiCert, etc.).
  */
-@Slf4j
 public class MockRFC3161Service implements RFC3161Service {
 
-    /**
-     * Simule un appel au TSA en retournant un token factice.
-     */
+    private static final Logger log = LoggerFactory.getLogger(MockRFC3161Service.class);
+    private static final int HASH_PREVIEW_LENGTH = 8;
+
     @Override
-    public String getTimestamp(String contentHash) throws RFC3161Exception {
-        // Créer un token factice en Base64
-        String mockToken = "MOCK_RFC3161_TOKEN_" + contentHash + "_" + System.currentTimeMillis();
-        String encodedToken = Base64.getEncoder().encodeToString(mockToken.getBytes());
+    public String getTimestamp(String hash) throws RFC3161Exception {
+        if (hash == null) {
+            throw new RFC3161Exception("Hash ne peut pas être null");
+        }
 
-        log.info("✅ Mock TSA: timestamp obtenu pour hash: {}",
-                contentHash.substring(0, 8) + "...");
+        // FIX : safePreview() au lieu de hash.substring(0, 8)
+        log.info("✅ Mock TSA: timestamp obtenu pour hash: {}...", safePreview(hash));
 
-        return encodedToken;
+        // Génère un faux token déterministe basé sur hash + timestamp
+        long now = System.nanoTime();
+        String payload = "MOCK_TSA|" + hash + "|" + now;
+
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] tokenBytes = md.digest(payload.getBytes(StandardCharsets.UTF_8));
+            return Base64.getEncoder().encodeToString(tokenBytes);
+        } catch (NoSuchAlgorithmException e) {
+            throw new RFC3161Exception("SHA-256 indisponible", e);
+        }
+    }
+
+    @Override
+    public boolean verifyTimestamp(String hash, String token) throws RFC3161Exception {
+        // Validation défensive — retourne false sans exception
+        if (hash == null || token == null || token.isEmpty()) {
+            return false;
+        }
+
+        // Vérifier que le token est du Base64 valide
+        try {
+            Base64.getDecoder().decode(token);
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+
+        log.info("✅ Mock TSA: timestamp vérifié");
+        return true;
     }
 
     /**
-     * Vérifie qu'un token est valide (mock: toujours valide).
+     * Retourne les N premiers caractères d'une chaîne sans risque d'IndexOutOfBoundsException.
+     * Utilisé uniquement pour les logs.
      */
-    @Override
-    public boolean verifyTimestamp(String contentHash, String timestampToken)
-            throws RFC3161Exception {
-
-        if (timestampToken == null || timestampToken.isEmpty()) {
-            return false;
-        }
-
-        try {
-            // Juste vérifier que c'est du Base64 valide
-            Base64.getDecoder().decode(timestampToken);
-            log.info("✅ Mock TSA: timestamp vérifié");
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+    private static String safePreview(String s) {
+        if (s == null) return "null";
+        return s.substring(0, Math.min(HASH_PREVIEW_LENGTH, s.length()));
     }
 }

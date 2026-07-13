@@ -16,7 +16,7 @@ import java.net.URL;
 /**
  * Implémentation RFC 3161 avec BouncyCastle.
  *
- * BouncyCastle = Bibliothèque cryptographique complète et fiable
+ * BouncyCastle = Bibliothèque cryptographique complète et fiable.
  *
  * Caractéristiques:
  * - RFC 3161 100% conforme
@@ -77,19 +77,11 @@ public class DefaultRFC3161Service implements RFC3161Service {
             // ============ ÉTAPE 1: CONVERTIR LE HASH ============
 
             byte[] hashBytes = hexToBytes(contentHash);
-            // Paramètre: "a7f3e2d1..." (64 chars hex)
-            // Retour: [0xa7, 0xf3, 0xe2, 0xd1, ...] (32 bytes)
-            // hexToBytes() traduit chaque paire hex en 1 byte
 
             log.debug("Hash converti en bytes: {} bytes", hashBytes.length);
-            // Log de debug: "Hash converti en bytes: 32 bytes"
-
             // ============ ÉTAPE 2: CRÉER LA REQUÊTE ============
 
             byte[] tsRequest = createTimeStampRequest(hashBytes);
-            // Paramètre: [0xa7, 0xf3, ...] (32 bytes du hash)
-            // Retour: TimeStampRequest encodé (bytes)
-            // BouncyCastle gère la structure ASN.1 complète!
 
             log.debug("Envoi TimeStampRequest ({} bytes) au TSA: {}",
                     tsRequest.length, tsaUrl);
@@ -98,35 +90,26 @@ public class DefaultRFC3161Service implements RFC3161Service {
             // ============ ÉTAPE 3: ENVOYER AU TSA ============
 
             byte[] tsResponse = sendRequestToTSA(tsRequest);
-            // Paramètre: les bytes du TimeStampRequest
-            // Retour: la réponse du TSA (bytes du TimeStampResponse)
 
             log.debug("Réponse reçue du TSA: {} bytes", tsResponse.length);
-            // Log de debug: "Réponse reçue du TSA: 456 bytes"
 
             // ============ ÉTAPE 4: EXTRAIRE LE TOKEN ============
 
             String timestampToken = extractTimestampToken(tsResponse);
-            // Paramètre: bytes de la réponse TSA
-            // Retour: TimeStampToken en Base64 (String)
-            // extractTimestampToken() parse et valide avec BouncyCastle
+
 
             log.info("✅ Timestamp certifié obtenu du TSA pour hash: {}",
                     contentHash.substring(0, 8) + "...");
-            // Log d'info: "✅ Timestamp certifié obtenu du TSA pour hash: a7f3e2d1..."
 
             // ============ ÉTAPE 5: RETOURNER LE TOKEN ============
 
             return timestampToken;
-            // Retour: "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8A..." (Base64)
 
         } catch (Exception e) {
             // Attraper TOUTE exception
             log.error("❌ Erreur lors de l'appel TSA: {}", e.getMessage());
-            // Log d'erreur avec message
 
             throw new RFC3161Exception("Erreur RFC 3161: " + e.getMessage(), e);
-            // Lancer exception RFC3161Exception (permet à l'appelant de gérer)
         }
     }
 

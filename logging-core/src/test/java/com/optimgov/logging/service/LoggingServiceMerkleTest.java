@@ -1,9 +1,12 @@
 package com.optimgov.logging.service;
 
 import com.optimgov.logging.config.LoggingConfig;
+import com.optimgov.logging.config.StorageType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.DisplayName;
+
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -14,17 +17,19 @@ import static org.junit.jupiter.api.Assertions.*;
 class LoggingServiceMerkleTest {
 
     private LoggingService loggingService;
-    private LoggingConfig config;
 
     @BeforeEach
     void setUp() throws Exception {
-        config = LoggingConfig.builder()
-                .databaseUrl("jdbc:h2:mem:test;MODE=PostgreSQL")
+        // ✅ BD unique par test → isolation totale, plus d'accumulation de logs
+        String uniqueDb = "jdbc:h2:mem:test_merkle_" + UUID.randomUUID() + ";MODE=PostgreSQL";
+
+        LoggingConfig config = LoggingConfig.builder()
+                .databaseUrl(uniqueDb)
                 .databaseUser("logs_user")
                 .databasePassword("logs_password")
-                .storageType(com.optimgov.logging.config.StorageType.POSTGRESQL)
-                .enableTimestamping(false)  // Désactiver RFC 3161 pour les tests
-                .enableMerkleTree(true)     // ← Activer Merkle Tree
+                .storageType(StorageType.POSTGRESQL)
+                .enableTimestamping(false)
+                .enableMerkleTree(true)
                 .build();
 
         loggingService = new LoggingService(config);
@@ -75,12 +80,8 @@ class LoggingServiceMerkleTest {
     void testLogEntrySavesMerkleData() throws Exception {
         loggingService.log("INFO", "AUTH", "Test log");
 
-        // Récupérer le log de la BD
-        String logId = loggingService.getEntryCount() == 1 ? "first" : null;
-
-        // Note: On aurait besoin d'une méthode pour récupérer le log par ID
-        // Pour l'instant, on vérifie juste que le Merkle Root existe
         assertNotNull(loggingService.getMerkleRoot());
+        assertEquals(1, loggingService.getMerkleTreeSize());
     }
 
     // ============================================================

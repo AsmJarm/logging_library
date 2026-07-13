@@ -24,8 +24,8 @@ class PostgreSQLStorageTest {
 
     private PostgreSQLStorage storage;
     private static final String H2_URL = "jdbc:h2:mem:test;MODE=PostgreSQL";
-    private static final String H2_USER = "sa";
-    private static final String H2_PASS = "";
+    private static final String H2_USER = "logs_user";
+    private static final String H2_PASS = "password";
 
     @BeforeEach
     void setUp() throws Exception {

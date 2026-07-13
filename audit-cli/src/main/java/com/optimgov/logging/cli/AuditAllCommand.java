@@ -7,6 +7,13 @@ import com.optimgov.logging.storage.PostgreSQLStorage;
 import picocli.CommandLine.Command;
 import picocli.CommandLine.Option;
 
+/**
+ * Commande {@code audit-all} : audite tous les logs de la base et affiche
+ * un rapport global d'intégrité (statistiques, état SECURE/SUSPECT/COMPROMISED,
+ * détail des logs invalides).
+ *
+ * Exemple : {@code audit audit-all -u jdbc:postgresql://localhost:5432/audit_db}
+ */
 @Command(
         name = "audit-all",
         description = "Auditer tous les logs",
@@ -14,15 +21,22 @@ import picocli.CommandLine.Option;
 )
 public class AuditAllCommand implements Runnable {
 
+    /** URL JDBC de la base de données à auditer. */
     @Option(names = {"-u", "--url"}, defaultValue = "jdbc:postgresql://localhost:5432/audit_db")
     private String dbUrl;
 
+    /** Utilisateur de connexion à la base de données. */
     @Option(names = {"-U", "--user"}, defaultValue = "postgres")
     private String dbUser;
 
+    /** Mot de passe de connexion à la base de données. */
     @Option(names = {"-P", "--password"}, defaultValue = "postgres")
     private String dbPassword;
 
+    /**
+     * Exécute l'audit complet et affiche le rapport sur la sortie standard.
+     * Toute erreur (connexion, audit) est affichée sur la sortie d'erreur.
+     */
     @Override
     public void run() {
         try {

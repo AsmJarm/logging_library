@@ -1,4 +1,4 @@
-# Logging Library — OptimGov
+# Logging Library - OptimGov
 
 Bibliothèque Java de journalisation cryptographique et auditable, développée dans le cadre d'un PFE (École ESI Rabat) chez **OptimGov**.
 
@@ -46,7 +46,7 @@ L'audit (`AuditVerifier`) inverse le processus : il recharge chaque log, recalcu
 
 - Java 17
 - Maven 3.8+
-- PostgreSQL (le seul backend de stockage implémenté actuellement — MongoDB est prévu dans `StorageType` mais non implémenté)
+- PostgreSQL (le seul backend de stockage implémenté actuellement - MongoDB est prévu dans `StorageType` mais non implémenté)
 
 ## Démarrage rapide
 

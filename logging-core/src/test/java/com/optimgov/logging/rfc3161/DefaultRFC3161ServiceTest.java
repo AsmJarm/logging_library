@@ -1,199 +1,300 @@
 package com.optimgov.logging.rfc3161;
 
-import org.junit.jupiter.api.BeforeEach;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.x500.X500Name;
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier;
+import org.bouncycastle.asn1.x509.BasicConstraints;
+import org.bouncycastle.asn1.x509.ExtendedKeyUsage;
+import org.bouncycastle.asn1.x509.Extension;
+import org.bouncycastle.asn1.x509.KeyPurposeId;
+import org.bouncycastle.cert.jcajce.JcaCertStore;
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter;
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder;
+import org.bouncycastle.cms.SignerInfoGenerator;
+import org.bouncycastle.cms.jcajce.JcaSignerInfoGeneratorBuilder;
+import org.bouncycastle.jce.provider.BouncyCastleProvider;
+import org.bouncycastle.operator.ContentSigner;
+import org.bouncycastle.operator.DigestCalculatorProvider;
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder;
+import org.bouncycastle.operator.jcajce.JcaDigestCalculatorProviderBuilder;
+import org.bouncycastle.tsp.TSPAlgorithms;
+import org.bouncycastle.tsp.TimeStampRequest;
+import org.bouncycastle.tsp.TimeStampResponse;
+import org.bouncycastle.tsp.TimeStampResponseGenerator;
+import org.bouncycastle.tsp.TimeStampTokenGenerator;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.math.BigInteger;
+import java.net.InetSocketAddress;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Security;
+import java.security.cert.X509Certificate;
+import java.util.Date;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * Tests pour RFC 3161 Service.
+ * Tests unitaires pour DefaultRFC3161Service.
  *
- * ⚠️ IMPORTANT: Ces tests utilisent un vrai TSA (freetsa.org)
- * Donc ils nécessitent une connexion internet!
+ * Pourquoi un faux serveur TSA local plutôt qu'un mock ?
+ * -------------------------------------------------------
+ * getTimestamp() encode une vraie requête ASN.1 (BouncyCastle), l'envoie en
+ * HTTP POST, puis parse/valide une vraie réponse ASN.1. Un simple mock de
+ * RFC3161Service (comme utilisé dans LoggingServiceTest) ne passe JAMAIS par
+ * ce code -> d'où le 1% de couverture sur le package rfc3161.
  *
- * Tests:
- * 1. Créer TimeStampRequest avec BouncyCastle
- * 2. Envoyer au TSA et recevoir TimeStampResponse
- * 3. Valider le token retourné
- * 4. Vérifier que le token est en Base64 valide
+ * Ici on démarre un serveur HTTP local (com.sun.net.httpserver, inclus dans
+ * le JDK, aucune dépendance supplémentaire) qui joue le rôle du TSA et
+ * répond avec un vrai TimeStampToken signé par un certificat auto-signé
+ * généré pour le test. Cela exécute réellement createTimeStampRequest(),
+ * sendRequestToTSA(), extractTimestampToken() et hexToBytes().
  */
-@DisplayName("RFC 3161 Service Tests (avec vrai TSA)")
 class DefaultRFC3161ServiceTest {
 
-    private RFC3161Service rfc3161Service;
-    private static final String FREETSA_URL = "http://freetsa.org/tsc";
+    private static HttpServer fakeTsaServer;
+    private static String tsaUrl;
+    private static KeyPair tsaKeyPair;
+    private static X509Certificate tsaCertificate;
 
-    @BeforeEach
-    void setUp() {
-        // Utiliser le Mock TSA pour les tests (pas d'appels réseau!)
-        rfc3161Service = new MockRFC3161Service();
+    private static final String SAMPLE_HASH_HEX =
+            "a7f3e2d1b4c5f6a7e8d9c0b1a2f3e4d5c6b7a8f9e0d1c2b3a4f5e6d7c8b9a0f1";
 
-        //log.info("✅ Tests avec Mock RFC 3161 Service (pas de réseau)");
+    @BeforeAll
+    static void startFakeTsaServer() throws Exception {
+        Security.addProvider(new BouncyCastleProvider());
+
+        tsaKeyPair = generateKeyPair();
+        tsaCertificate = generateSelfSignedTsaCertificate(tsaKeyPair);
+
+        fakeTsaServer = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
+        fakeTsaServer.createContext("/tsc", new GrantedTsaHandler());
+        fakeTsaServer.createContext("/tsc-error", new ErrorTsaHandler());
+        fakeTsaServer.setExecutor(null);
+        fakeTsaServer.start();
+
+        int port = fakeTsaServer.getAddress().getPort();
+        tsaUrl = "http://localhost:" + port + "/tsc";
     }
 
-    // ============================================================
-    // TEST 1: Créer un TimeStampRequest et obtenir le Token
-    // ============================================================
-
-    @Test
-    @DisplayName("Test 1: Obtenir un timestamp du TSA (freetsa.org)")
-    void testGetTimestamp() throws RFC3161Exception {
-        // Créer un hash SHA-256 (64 chars hex)
-        String contentHash = "a7f3e2d1c9b4f8e2a1b3c5d7e9f0a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6";
-
-        System.out.println("\n=== TEST 1: Appel au TSA ===");
-        System.out.println("Hash envoyé: " + contentHash);
-        System.out.println("TSA: " + FREETSA_URL);
-
-        // Appeler le TSA
-        String timestampToken = rfc3161Service.getTimestamp(contentHash);
-
-        // Vérifications
-        assertNotNull(timestampToken, "Le token ne doit pas être null");
-        assertFalse(timestampToken.isEmpty(), "Le token ne doit pas être vide");
-        assertTrue(timestampToken.length() > 0, "Le token doit avoir une longueur > 0");
-
-        System.out.println("✅ Token reçu: " + timestampToken.substring(0, 50) + "...");
-        System.out.println("   Longueur: " + timestampToken.length() + " chars");
-    }
-
-    // ============================================================
-    // TEST 2: Vérifier que le Token est en Base64 Valide
-    // ============================================================
-
-    @Test
-    @DisplayName("Test 2: Token en Base64 valide")
-    void testTimestampTokenIsValidBase64() throws RFC3161Exception {
-        String contentHash = "b8e4f1d2a9c7e3f6b1d4a7c9e2f5b8d1e4a7c9f2b5d8e1f4a7c9e2f5b8d1";
-
-        System.out.println("\n=== TEST 2: Vérifier Base64 ===");
-
-        String timestampToken = rfc3161Service.getTimestamp(contentHash);
-
-        // Vérifier que c'est du Base64 valide
-        assertTrue(isValidBase64(timestampToken), "Le token doit être du Base64 valide");
-
-        System.out.println("✅ Token est du Base64 valide");
-    }
-
-    // ============================================================
-    // TEST 3: Vérifier le Token avec verifyTimestamp()
-    // ============================================================
-
-    @Test
-    @DisplayName("Test 3: Vérifier le timestamp obtenu")
-    void testVerifyTimestamp() throws RFC3161Exception {
-        String contentHash = "c9f5e2d3b0a8f1e4c7d6a5b2e1f8c7d6e5a4b3c2d1e0f9a8b7c6d5e4f3a2";
-
-        System.out.println("\n=== TEST 3: Vérifier le Token ===");
-        System.out.println("Hash: " + contentHash);
-
-        // Obtenir le token
-        String timestampToken = rfc3161Service.getTimestamp(contentHash);
-        System.out.println("Token obtenu: " + timestampToken.substring(0, 50) + "...");
-
-        // Vérifier le token
-        boolean isValid = rfc3161Service.verifyTimestamp(contentHash, timestampToken);
-
-        assertTrue(isValid, "Le token doit être valide");
-
-        System.out.println("✅ Token est valide!");
-    }
-
-    // ============================================================
-    // TEST 4: Tester avec un Hash Différent
-    // ============================================================
-
-    @Test
-    @DisplayName("Test 4: Plusieurs hashes différents")
-    void testMultipleDifferentHashes() throws RFC3161Exception {
-        System.out.println("\n=== TEST 4: Plusieurs Hashes ===");
-
-        String[] hashes = {
-                "0000000000000000000000000000000000000000000000000000000000000001",
-                "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
-                "1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef"
-        };
-
-        for (String hash : hashes) {
-            System.out.println("Envoi hash: " + hash.substring(0, 16) + "...");
-
-            String token = rfc3161Service.getTimestamp(hash);
-
-            assertNotNull(token, "Token ne doit pas être null pour hash: " + hash);
-            assertFalse(token.isEmpty(), "Token ne doit pas être vide pour hash: " + hash);
-
-            System.out.println("  ✅ Token reçu (" + token.length() + " chars)");
+    @AfterAll
+    static void stopFakeTsaServer() {
+        if (fakeTsaServer != null) {
+            fakeTsaServer.stop(0);
         }
     }
 
-    // ============================================================
-    // TEST 5: Vérifier le Token Invalide
-    // ============================================================
+    // ================= CONSTRUCTEUR =================
 
     @Test
-    @DisplayName("Test 5: Token invalide retourne false")
-    void testInvalidTokenReturnsFalse() throws RFC3161Exception {
-        String contentHash = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0";
-        String invalidToken = "InvalidBase64Token!!!";
-
-        System.out.println("\n=== TEST 5: Token Invalide ===");
-        System.out.println("Token invalide: " + invalidToken);
-
-        boolean isValid = rfc3161Service.verifyTimestamp(contentHash, invalidToken);
-
-        assertFalse(isValid, "Token invalide doit retourner false");
-
-        System.out.println("✅ Token invalide retourne false (correct!)");
+    void constructeur_urlNull_lanceIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new DefaultRFC3161Service(null));
     }
-
-    // ============================================================
-    // TEST 6: Null Token Handling
-    // ============================================================
 
     @Test
-    @DisplayName("Test 6: Token null retourne false")
-    void testNullTokenReturnsFalse() throws RFC3161Exception {
-        String contentHash = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0";
-
-        System.out.println("\n=== TEST 6: Token Null ===");
-
-        boolean isValid = rfc3161Service.verifyTimestamp(contentHash, null);
-
-        assertFalse(isValid, "Token null doit retourner false");
-
-        System.out.println("✅ Token null retourne false (correct!)");
+    void constructeur_urlVide_lanceIllegalArgumentException() {
+        assertThrows(IllegalArgumentException.class,
+                () -> new DefaultRFC3161Service(""));
     }
-
-    // ============================================================
-    // TEST 7: Empty Token Handling
-    // ============================================================
 
     @Test
-    @DisplayName("Test 7: Token vide retourne false")
-    void testEmptyTokenReturnsFalse() throws RFC3161Exception {
-        String contentHash = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0";
-
-        System.out.println("\n=== TEST 7: Token Vide ===");
-
-        boolean isValid = rfc3161Service.verifyTimestamp(contentHash, "");
-
-        assertFalse(isValid, "Token vide doit retourner false");
-
-        System.out.println("✅ Token vide retourne false (correct!)");
+    void constructeur_urlValide_creeInstance() {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+        assertNotNull(service);
     }
 
-    // ============================================================
-    // HELPER: Vérifier si String est Base64 Valide
-    // ============================================================
+    // ================= getTimestamp() - CAS NOMINAL =================
 
-    private boolean isValidBase64(String str) {
-        try {
-            java.util.Base64.getDecoder().decode(str);
-            return true;
-        } catch (IllegalArgumentException e) {
-            return false;
+    @Test
+    void getTimestamp_reponseTsaValide_retourneTokenBase64() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+
+        String token = service.getTimestamp(SAMPLE_HASH_HEX);
+
+        assertNotNull(token);
+        assertFalse(token.isEmpty());
+        assertDoesNotThrow(() -> java.util.Base64.getDecoder().decode(token));
+    }
+
+    // ================= getTimestamp() - CAS D'ERREUR =================
+
+    @Test
+    void getTimestamp_codeHttpErreur_lanceRFC3161Exception() {
+        int port = fakeTsaServer.getAddress().getPort();
+        DefaultRFC3161Service service =
+                new DefaultRFC3161Service("http://localhost:" + port + "/tsc-error");
+
+        RFC3161Exception ex = assertThrows(RFC3161Exception.class,
+                () -> service.getTimestamp(SAMPLE_HASH_HEX));
+
+        assertTrue(ex.getMessage().contains("Erreur RFC 3161"));
+        assertNotNull(ex.getCause());
+    }
+
+    @Test
+    void getTimestamp_serveurInjoignable_lanceRFC3161Exception() {
+        // Port 1 en local : personne n'écoute -> connexion refusée immédiatement
+        // (pas besoin d'attendre le timeout de 30s configuré dans le service)
+        DefaultRFC3161Service service =
+                new DefaultRFC3161Service("http://localhost:1/tsc");
+
+        assertThrows(RFC3161Exception.class,
+                () -> service.getTimestamp(SAMPLE_HASH_HEX));
+    }
+
+    @Test
+    void getTimestamp_hashDeLongueurImpaire_lanceRFC3161Exception() {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+
+        // "abc" a une longueur impaire -> hexToBytes() plante sur hex.charAt(i+1)
+        assertThrows(RFC3161Exception.class,
+                () -> service.getTimestamp("abc"));
+    }
+
+    @Test
+    void getTimestamp_hashNull_lanceRFC3161Exception() {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+
+        assertThrows(RFC3161Exception.class,
+                () -> service.getTimestamp(null));
+    }
+
+    // ================= verifyTimestamp() =================
+
+    @Test
+    void verifyTimestamp_tokenNull_retourneFalse() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+        assertFalse(service.verifyTimestamp(SAMPLE_HASH_HEX, null));
+    }
+
+    @Test
+    void verifyTimestamp_tokenVide_retourneFalse() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+        assertFalse(service.verifyTimestamp(SAMPLE_HASH_HEX, ""));
+    }
+
+    @Test
+    void verifyTimestamp_base64Invalide_retourneFalse() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+        // Longueur incorrecte pour du Base64 -> échec de décodage
+        assertFalse(service.verifyTimestamp(SAMPLE_HASH_HEX, "abc"));
+    }
+
+    @Test
+    void verifyTimestamp_base64ValideMaisStructureInvalide_retourneFalse() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+        // Base64 valide mais le contenu n'est pas un TimeStampToken/CMS valide
+        String fauxToken = java.util.Base64.getEncoder()
+                .encodeToString("ceci n'est pas un token TSA".getBytes());
+
+        assertFalse(service.verifyTimestamp(SAMPLE_HASH_HEX, fauxToken));
+    }
+
+    @Test
+    void verifyTimestamp_tokenValideGenereParVraiFlux_retourneTrue() throws Exception {
+        DefaultRFC3161Service service = new DefaultRFC3161Service(tsaUrl);
+
+        String token = service.getTimestamp(SAMPLE_HASH_HEX);
+
+        assertTrue(service.verifyTimestamp(SAMPLE_HASH_HEX, token));
+    }
+
+    // ================= HELPERS : génération clé/certificat TSA =================
+
+    private static KeyPair generateKeyPair() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA", "BC");
+        generator.initialize(2048);
+        return generator.generateKeyPair();
+    }
+
+    private static X509Certificate generateSelfSignedTsaCertificate(KeyPair keyPair) throws Exception {
+        X500Name issuer = new X500Name("CN=Fake TSA Test");
+        BigInteger serial = BigInteger.valueOf(System.currentTimeMillis());
+        Date notBefore = new Date(System.currentTimeMillis() - 60_000L);
+        Date notAfter = new Date(System.currentTimeMillis() + 365L * 24 * 60 * 60 * 1000);
+
+        JcaX509v3CertificateBuilder certBuilder = new JcaX509v3CertificateBuilder(
+                issuer, serial, notBefore, notAfter, issuer, keyPair.getPublic());
+
+        // Extension obligatoire pour un certificat TSA : Extended Key Usage = timeStamping (critique)
+        certBuilder.addExtension(Extension.extendedKeyUsage, true,
+                new ExtendedKeyUsage(KeyPurposeId.id_kp_timeStamping));
+        certBuilder.addExtension(Extension.basicConstraints, true,
+                new BasicConstraints(false));
+
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA")
+                .setProvider("BC")
+                .build(keyPair.getPrivate());
+
+        return new JcaX509CertificateConverter().setProvider("BC")
+                .getCertificate(certBuilder.build(signer));
+    }
+
+    private static byte[] buildGrantedResponse(byte[] requestBytes) throws Exception {
+        TimeStampRequest tsRequest = new TimeStampRequest(requestBytes);
+
+        DigestCalculatorProvider digestCalculatorProvider =
+                new JcaDigestCalculatorProviderBuilder().setProvider("BC").build();
+
+        ContentSigner signer = new JcaContentSignerBuilder("SHA256withRSA")
+                .setProvider("BC")
+                .build(tsaKeyPair.getPrivate());
+
+        SignerInfoGenerator signerInfoGenerator = new JcaSignerInfoGeneratorBuilder(digestCalculatorProvider)
+                .build(signer, tsaCertificate);
+
+        TimeStampTokenGenerator tokenGenerator = new TimeStampTokenGenerator(
+                signerInfoGenerator,
+                digestCalculatorProvider.get(new AlgorithmIdentifier(TSPAlgorithms.SHA256)),
+                new ASN1ObjectIdentifier("1.2.3.4.5")); // OID de policy arbitraire pour le test
+
+        tokenGenerator.addCertificates(new JcaCertStore(List.of(tsaCertificate)));
+
+        TimeStampResponseGenerator responseGenerator =
+                new TimeStampResponseGenerator(tokenGenerator, TSPAlgorithms.ALLOWED);
+
+        TimeStampResponse response = responseGenerator.generate(
+                tsRequest, BigInteger.valueOf(System.currentTimeMillis()), new Date());
+
+        return response.getEncoded();
+    }
+
+    // ================= HANDLERS HTTP DU FAUX TSA =================
+
+    private static class GrantedTsaHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            try {
+                byte[] requestBytes = exchange.getRequestBody().readAllBytes();
+                byte[] responseBytes = buildGrantedResponse(requestBytes);
+
+                exchange.getResponseHeaders().add("Content-Type", "application/timestamp-reply");
+                exchange.sendResponseHeaders(200, responseBytes.length);
+                try (OutputStream os = exchange.getResponseBody()) {
+                    os.write(responseBytes);
+                }
+            } catch (Exception e) {
+                exchange.sendResponseHeaders(500, -1);
+                exchange.close();
+            }
+        }
+    }
+
+    private static class ErrorTsaHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange exchange) throws IOException {
+            exchange.getRequestBody().readAllBytes(); // consommer le body envoyé
+            exchange.sendResponseHeaders(500, -1);
+            exchange.close();
         }
     }
 }

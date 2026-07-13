@@ -8,7 +8,10 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /**
- * Commande: audit verify <log-id>
+ * Commande {@code verify} : vérifie l'intégrité d'un log spécifique via {@link AuditVerifier}
+ * (recalcul du hash, vérification de la preuve Merkle) et affiche le résultat.
+ *
+ * Exemple : {@code audit verify <log-id>}
  */
 @Command(
         name = "verify",
@@ -17,12 +20,14 @@ import picocli.CommandLine.Parameters;
 )
 public class VerifyCommand implements Runnable {
 
+    /** Identifiant (UUID) du log à vérifier (paramètre positionnel requis). */
     @Parameters(
             index = "0",
             description = "ID du log à vérifier"
     )
     private String logId;
 
+    /** URL JDBC de la base de données à interroger. */
     @Option(
             names = {"-u", "--url"},
             description = "URL de la BD",
@@ -30,6 +35,7 @@ public class VerifyCommand implements Runnable {
     )
     private String dbUrl;
 
+    /** Utilisateur de connexion à la base de données. */
     @Option(
             names = {"-U", "--user"},
             description = "Utilisateur BD",
@@ -37,6 +43,7 @@ public class VerifyCommand implements Runnable {
     )
     private String dbUser;
 
+    /** Mot de passe de connexion à la base de données. */
     @Option(
             names = {"-P", "--password"},
             description = "Mot de passe BD",
@@ -44,6 +51,10 @@ public class VerifyCommand implements Runnable {
     )
     private String dbPassword;
 
+    /**
+     * Vérifie le log identifié par {@link #logId} et affiche le résultat
+     * (statut, hashes stocké/recalculé, détails d'erreur éventuels).
+     */
     @Override
     public void run() {
         try {

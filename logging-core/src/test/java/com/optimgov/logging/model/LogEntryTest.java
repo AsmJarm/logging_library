@@ -4,200 +4,242 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/**
- * Tests unitaires pour LogEntry (avec RFC 3161 + Merkle tree).
- */
 class LogEntryTest {
 
-    @Test
-    void testLogEntryCreationWithRFC3161() {
-        LogEntry entry = LogEntry.builder()
-                .id("550e8400-e29b-41d4-a716-446655440000")
-                .timestamp(1711900800000000000L)
-                .rfc3161Timestamp("2025-03-31T12:34:56.123Z")
-                .timestampToken("MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA...")
+    private LogEntry buildEntry(String id, long timestamp) {
+        return LogEntry.builder()
+                .id(id)
+                .timestamp(timestamp)
                 .level("INFO")
                 .source("com.example.auth")
                 .message("User logged in")
                 .previousHash(null)
-                .merkleRoot(null)
-                .merkleProof(null)
                 .build();
-
-        assertEquals("550e8400-e29b-41d4-a716-446655440000", entry.getId());
-        assertEquals("2025-03-31T12:34:56.123Z", entry.getRfc3161Timestamp());
-        assertNotNull(entry.getTimestampToken());
     }
 
+    // ================= Builder =================
+
     @Test
-    void testToHashableString() {
+    void builder_renseigneToutesLesProprietes() {
         LogEntry entry = LogEntry.builder()
-                .id("log-001")
-                .timestamp(1234567890L)
+                .id("id-1")
+                .timestamp(1000L)
                 .rfc3161Timestamp("2025-03-31T12:34:56Z")
+                .timestampToken("token-abc")
                 .level("INFO")
-                .source("com.example")
-                .message("Test message")
-                .previousHash(null)
+                .source("com.example.auth")
+                .message("User logged in")
+                .previousHash("prevHash1234")
+                .contentHash("contentHash1234")
+                .merkleRoot("merkleRoot1234")
+                .merkleProof("{\"logIndex\":0}")
                 .build();
 
-        String hashable = entry.toHashableString();
+        assertEquals("id-1", entry.getId());
+        assertEquals(1000L, entry.getTimestamp());
+        assertEquals("2025-03-31T12:34:56Z", entry.getRfc3161Timestamp());
+        assertEquals("token-abc", entry.getTimestampToken());
+        assertEquals("INFO", entry.getLevel());
+        assertEquals("com.example.auth", entry.getSource());
+        assertEquals("User logged in", entry.getMessage());
+        assertEquals("prevHash1234", entry.getPreviousHash());
+        assertEquals("contentHash1234", entry.getContentHash());
+        assertEquals("merkleRoot1234", entry.getMerkleRoot());
+        assertEquals("{\"logIndex\":0}", entry.getMerkleProof());
+    }
 
-        // Format: id|timestamp|level|source|message|previousHash|rfc3161Timestamp
-        String expected = "log-001|1234567890|INFO|com.example|Test message|null|2025-03-31T12:34:56Z";
-        assertEquals(expected, hashable);
+    // ================= toHashableString() =================
+
+    @Test
+    void toHashableString_estDeterministe() {
+        LogEntry entry1 = buildEntry("id-1", 1000L);
+        LogEntry entry2 = buildEntry("id-1", 1000L);
+
+        assertEquals(entry1.toHashableString(), entry2.toHashableString());
     }
 
     @Test
-    void testToHashableStringWithPreviousHash() {
-        LogEntry entry = LogEntry.builder()
-                .id("log-002")
-                .timestamp(1234567891L)
-                .rfc3161Timestamp("2025-03-31T12:34:57Z")
-                .level("WARN")
-                .source("com.example.payment")
-                .message("Payment processed")
-                .previousHash("a7f3e2d1c9b4f8e2")
-                .build();
+    void toHashableString_changeSiUnChampChange() {
+        LogEntry entry1 = buildEntry("id-1", 1000L);
+        LogEntry entry2 = buildEntry("id-2", 1000L);
 
-        String hashable = entry.toHashableString();
-
-        String expected = "log-002|1234567891|WARN|com.example.payment|Payment processed|a7f3e2d1c9b4f8e2|2025-03-31T12:34:57Z";
-        assertEquals(expected, hashable);
+        assertNotEquals(entry1.toHashableString(), entry2.toHashableString());
     }
 
     @Test
-    void testToMerkleString() {
-        LogEntry entry = LogEntry.builder()
-                .id("log-merkle-001")
-                .timestamp(1234567890L)
-                .level("INFO")
-                .source("com.example")
-                .message("Merkle test")
-                .contentHash("a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6")
-                .merkleProof("left->parent->root")
-                .build();
+    void toHashableString_gerePreviousHashNull() {
+        LogEntry entry = buildEntry("id-1", 1000L);
 
-        String merkle = entry.toMerkleString();
-
-        // Format: id|contentHash|merkleProof
-        String expected = "log-merkle-001|a1b2c3d4e5f6g7h8i9j0k1l2m3n4o5p6|left->parent->root";
-        assertEquals(expected, merkle);
+        assertDoesNotThrow(entry::toHashableString);
+        assertTrue(entry.toHashableString().contains("null"));
     }
 
     @Test
-    void testToMerkleStringWithNullProof() {
-        LogEntry entry = LogEntry.builder()
-                .id("log-merkle-002")
-                .timestamp(1234567891L)
-                .level("INFO")
-                .source("com.example")
-                .message("Merkle test - no proof yet")
-                .contentHash("f1e2d3c4b5a6e7d8c9f0a1b2c3d4e5f6")
-                .merkleProof(null)  // Pas encore calculé
-                .build();
+    void toHashableString_ignoreLesChampsMerkle() {
+        // toHashableString ne doit pas dépendre de merkleRoot/merkleProof
+        // (calculés après le hash de contenu)
+        LogEntry entry1 = buildEntry("id-1", 1000L);
+        LogEntry entry2 = buildEntry("id-1", 1000L);
+        entry2.setMerkleRoot("unRootDifferent");
+        entry2.setMerkleProof("uneProofDifferente");
 
-        String merkle = entry.toMerkleString();
+        assertEquals(entry1.toHashableString(), entry2.toHashableString());
+    }
 
-        assertTrue(merkle.contains("null"));
+    // ================= toMerkleString() =================
+
+    @Test
+    void toMerkleString_utiliseNullLitteralSiMerkleProofAbsente() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+        entry.setContentHash("hashDuContenu");
+
+        assertEquals("id-1|hashDuContenu|null", entry.toMerkleString());
     }
 
     @Test
-    void testChaining() {
-        // Log 1: début de la chaîne
-        LogEntry log1 = LogEntry.builder()
-                .id("entry-1")
-                .timestamp(1000L)
-                .rfc3161Timestamp("2025-03-31T12:00:00Z")
-                .level("INFO")
-                .source("app")
-                .message("First log")
-                .previousHash(null)
-                .contentHash("hash1")
-                .merkleRoot("merkle-root-1")
-                .build();
+    void toMerkleString_incluLaProofSiPresente() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+        entry.setContentHash("hashDuContenu");
+        entry.setMerkleProof("{\"logIndex\":2}");
 
-        // Log 2: chaîné à log1
-        LogEntry log2 = LogEntry.builder()
-                .id("entry-2")
-                .timestamp(2000L)
-                .rfc3161Timestamp("2025-03-31T12:00:01Z")
-                .level("INFO")
-                .source("app")
-                .message("Second log")
-                .previousHash("hash1")  // ← Référence log1
-                .contentHash("hash2")
-                .merkleRoot("merkle-root-2")
-                .build();
+        assertEquals("id-1|hashDuContenu|{\"logIndex\":2}", entry.toMerkleString());
+    }
 
-        assertEquals("hash1", log1.getContentHash());
-        assertEquals("hash1", log2.getPreviousHash());
-        assertTrue(log2.toHashableString().contains("hash1"));
+    // ================= toString() =================
+
+    @Test
+    void toString_avecChampsNuls_neLevePasException() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+        // contentHash, merkleRoot, previousHash restent tous null
+
+        assertDoesNotThrow(entry::toString);
+        String result = entry.toString();
+        assertTrue(result.contains("pending"));
+        assertTrue(result.contains("none"));
+        assertTrue(result.contains("first"));
     }
 
     @Test
-    void testMerkleTreeStructure() {
-        // Simule une structure Merkle tree simple
-        LogEntry leaf1 = LogEntry.builder()
-                .id("leaf-1")
-                .timestamp(1000L)
-                .level("INFO")
-                .source("app")
-                .message("Message 1")
-                .contentHash("leaf1-hash")
-                .merkleProof("left")  // Position dans l'arbre
-                .merkleRoot("root-hash-1")
-                .build();
+    void toString_avecHashCourt_neLevePasException() {
+        // Cas qui faisait planter l'ancienne version : hash de moins de 8 caractères
+        LogEntry entry = buildEntry("id-1", 1000L);
+        entry.setContentHash("a");
+        entry.setMerkleRoot("bb");
+        entry.setPreviousHash("c");
 
-        LogEntry leaf2 = LogEntry.builder()
-                .id("leaf-2")
-                .timestamp(2000L)
-                .level("INFO")
-                .source("app")
-                .message("Message 2")
-                .contentHash("leaf2-hash")
-                .merkleProof("right")  // Position dans l'arbre
-                .merkleRoot("root-hash-1")  // Même racine
-                .build();
-
-        // Tous les logs d'un bloc partagent la même merkleRoot
-        assertEquals("root-hash-1", leaf1.getMerkleRoot());
-        assertEquals("root-hash-1", leaf2.getMerkleRoot());
+        assertDoesNotThrow(entry::toString);
+        String result = entry.toString();
+        assertTrue(result.contains("a..."));
+        assertTrue(result.contains("bb..."));
+        assertTrue(result.contains("c..."));
     }
 
     @Test
-    void testToHashableStringIsDeterministic() {
-        LogEntry entry = LogEntry.builder()
-                .id("log-003")
-                .timestamp(1234567892L)
-                .rfc3161Timestamp("2025-03-31T12:34:58Z")
-                .level("ERROR")
-                .source("com.example.security")
-                .message("Suspicious activity")
-                .previousHash("b9d4c5e8f1a2b3c4")
-                .build();
+    void toString_avecHashLong_tronqueA8Caracteres() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+        entry.setContentHash("0123456789abcdef");
+        entry.setMerkleRoot("fedcba9876543210");
+        entry.setPreviousHash("aaaaaaaabbbbbbbb");
 
-        String hashable1 = entry.toHashableString();
-        String hashable2 = entry.toHashableString();
+        String result = entry.toString();
 
-        assertEquals(hashable1, hashable2, "toHashableString() doit être déterministe");
+        assertTrue(result.contains("01234567..."));
+        assertTrue(result.contains("fedcba98..."));
+        assertTrue(result.contains("aaaaaaaa..."));
     }
 
     @Test
-    void testRFC3161Integration() {
-        LogEntry entry = LogEntry.builder()
-                .id("log-rfc3161")
-                .timestamp(System.nanoTime())
-                .rfc3161Timestamp("2025-03-31T14:32:45.567Z")
-                .timestampToken("TSA-TOKEN-12345")
-                .level("CRITICAL")
-                .source("com.example.security")
-                .message("Critical security event")
-                .contentHash("critical-hash")
-                .build();
+    void toString_utiliseRfc3161TimestampSiPresent() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+        entry.setRfc3161Timestamp("2025-03-31T12:34:56Z");
 
-        assertNotNull(entry.getRfc3161Timestamp());
-        assertNotNull(entry.getTimestampToken());
-        assertTrue(entry.getRfc3161Timestamp().contains("2025"));
+        String result = entry.toString();
+
+        assertTrue(result.contains("2025-03-31T12:34:56Z"));
+    }
+
+    @Test
+    void toString_utiliseTimestampLocalSiRfc3161Absent() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+
+        String result = entry.toString();
+
+        assertTrue(result.contains("1000"));
+    }
+
+    // ================= equals() / hashCode() (générés par Lombok @Data) =================
+
+    @Test
+    void equals_deuxEntreesAvecMemesChamps_sontEgales() {
+        LogEntry entry1 = buildEntry("id-1", 1000L);
+        LogEntry entry2 = buildEntry("id-1", 1000L);
+
+        assertEquals(entry1, entry2);
+        assertEquals(entry1.hashCode(), entry2.hashCode());
+    }
+
+    @Test
+    void equals_deuxEntreesAvecIdDifferent_neSontPasEgales() {
+        LogEntry entry1 = buildEntry("id-1", 1000L);
+        LogEntry entry2 = buildEntry("id-2", 1000L);
+
+        assertNotEquals(entry1, entry2);
+    }
+
+    @Test
+    void equals_uneEntreeEtNull_neSontPasEgales() {
+        LogEntry entry = buildEntry("id-1", 1000L);
+
+        assertNotEquals(null, entry);
+    }
+
+    // ================= Getters/Setters divers =================
+
+    @Test
+    void settersEtGetters_fonctionnentPourTousLesChamps() {
+        LogEntry entry = new LogEntry();
+
+        entry.setId("id-2");
+        entry.setTimestamp(2000L);
+        entry.setRfc3161Timestamp("ts");
+        entry.setTimestampToken("token");
+        entry.setLevel("ERROR");
+        entry.setSource("src");
+        entry.setMessage("msg");
+        entry.setPreviousHash("prev");
+        entry.setContentHash("content");
+        entry.setMerkleRoot("root");
+        entry.setMerkleProof("proof");
+
+        assertEquals("id-2", entry.getId());
+        assertEquals(2000L, entry.getTimestamp());
+        assertEquals("ts", entry.getRfc3161Timestamp());
+        assertEquals("token", entry.getTimestampToken());
+        assertEquals("ERROR", entry.getLevel());
+        assertEquals("src", entry.getSource());
+        assertEquals("msg", entry.getMessage());
+        assertEquals("prev", entry.getPreviousHash());
+        assertEquals("content", entry.getContentHash());
+        assertEquals("root", entry.getMerkleRoot());
+        assertEquals("proof", entry.getMerkleProof());
+    }
+
+    @Test
+    void constructeurSansArgument_creeUneEntreeVide() {
+        LogEntry entry = new LogEntry();
+
+        assertNull(entry.getId());
+        assertEquals(0L, entry.getTimestamp());
+    }
+
+    @Test
+    void constructeurAvecTousLesArguments_fonctionne() {
+        LogEntry entry = new LogEntry(
+                "id-3", 3000L, "ts", "token", "WARN", "src", "msg",
+                "prev", "content", "root", "proof"
+        );
+
+        assertEquals("id-3", entry.getId());
+        assertEquals("WARN", entry.getLevel());
     }
 }

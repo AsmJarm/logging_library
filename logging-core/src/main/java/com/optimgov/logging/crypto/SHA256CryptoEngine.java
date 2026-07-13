@@ -1,7 +1,5 @@
 package com.optimgov.logging.crypto;
-
 import java.security.MessageDigest;
-
 /**
  * Moteur cryptographique simplifié: SHA-256 hachage uniquement.
  *
@@ -13,6 +11,7 @@ import java.security.MessageDigest;
  */
 public class SHA256CryptoEngine implements CryptoEngine {
 
+    /** Nom de l'algorithme de hachage utilisé, tel qu'attendu par {@link MessageDigest#getInstance(String)}. */
     private static final String HASH_ALGORITHM = "SHA-256";
 
     /**
@@ -41,7 +40,6 @@ public class SHA256CryptoEngine implements CryptoEngine {
             throw new CryptoException("Hachage SHA-256 échoué", e);
         }
     }
-
     /**
      * Convertit des bytes en hexadécimal lisible.
      *
@@ -62,3 +60,6 @@ public class SHA256CryptoEngine implements CryptoEngine {
         return hexString.toString();
     }
 }
+
+
+

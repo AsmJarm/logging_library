@@ -14,26 +14,6 @@ import java.util.Optional;
  * Implémentation PostgreSQL de LogStorage.
  *
  * Utilise HikariCP pour connection pooling.
- *
- * Exemple:
- * <pre>
- *   PostgreSQLStorage storage = new PostgreSQLStorage(
- *       "jdbc:postgresql://localhost:5432/logs",
- *       "logs_user",
- *       "password"
- *   );
- *
- *   LogEntry entry = LogEntry.builder()
- *       .id("550e8400-e29b-41d4-a716-446655440000")
- *       .timestamp(System.nanoTime())
- *       .level("INFO")
- *       .source("com.example.auth")
- *       .message("User login")
- *       .contentHash("a7f3e2d1...")
- *       .build();
- *
- *   storage.save(entry);
- * </pre>
  */
 @Slf4j
 public class PostgreSQLStorage implements LogStorage {

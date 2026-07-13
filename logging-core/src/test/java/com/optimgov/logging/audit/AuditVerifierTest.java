@@ -1,289 +1,288 @@
 package com.optimgov.logging.audit;
 
-import com.optimgov.logging.config.LoggingConfig;
-import com.optimgov.logging.config.StorageType;
-import com.optimgov.logging.crypto.CryptoException;
-import com.optimgov.logging.service.LoggingService;
+import com.optimgov.logging.crypto.SHA256CryptoEngine;
+import com.optimgov.logging.model.LogEntry;
 import com.optimgov.logging.storage.LogStorage;
-import com.optimgov.logging.storage.PostgreSQLStorage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.util.UUID;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.when;
 
 /**
  * Tests pour AuditVerifier.
  *
- * Chaque test a sa propre BD H2 en mémoire pour éviter les interférences.
+ * LogStorage est mocké avec Mockito : on ne teste pas la vraie base de
+ * données ici (déjà couvert côté storage), seulement la logique de
+ * détection de tampering d'AuditVerifier.
+ *
+ * Nécessite dans le pom.xml (scope test) :
+ *   - mockito-core
+ *   - mockito-junit-jupiter
  */
-@DisplayName("AuditVerifier Tests")
+@ExtendWith(MockitoExtension.class)
 class AuditVerifierTest {
 
-    private LoggingService loggingService;
-    private AuditVerifier auditVerifier;
+    @Mock
     private LogStorage storage;
-    private LoggingConfig config;
-    private String testDbName;
+
+    private AuditVerifier auditVerifier;
+    private final SHA256CryptoEngine crypto = new SHA256CryptoEngine();
 
     @BeforeEach
-    void setUp() throws Exception {
-        // ✅ Chaque test a sa propre BD!
-        testDbName = "test_" + UUID.randomUUID().toString().replace("-", "");
-
-        config = LoggingConfig.builder()
-                .databaseUrl("jdbc:h2:mem:" + testDbName + ";MODE=PostgreSQL")
-                .databaseUser("logs_user")
-                .databasePassword("logs_password")
-                .storageType(StorageType.POSTGRESQL)
-                .enableTimestamping(false)
-                .build();
-
-        loggingService = new LoggingService(config);
-        storage = new PostgreSQLStorage(
-                config.getDatabaseUrl(),
-                config.getDatabaseUser(),
-                config.getDatabasePassword()
-        );
-        storage.initializeSchema();
-
+    void setUp() {
         auditVerifier = new AuditVerifier(storage);
     }
 
-    // ============================================================
-    // TEST 1: Vérifier un log valide
-    // ============================================================
-
-    @Test
-    @DisplayName("Vérifier un log valide")
-    void testVerifyValidLog() throws Exception {
-        // Créer un log
-        loggingService.log("INFO", "AUTH", "User login successful");
-
-        // Récupérer le log
-        var logs = storage.findAll();
-        assertTrue(!logs.isEmpty(), "Au moins un log doit exister");
-
-        String logId = logs.get(0).getId();
-
-        // Vérifier
-        VerificationResult result = auditVerifier.verify(logId);
-
-        // Assertions
-        assertEquals(VerificationResult.VerificationStatus.VALID, result.getStatus(),
-                "Le statut doit être VALID");
-        assertTrue(result.isValid(), "Le log doit être valide");
-        assertNotNull(result.getStoredHash(), "Hash stocké ne doit pas être null");
-        assertNotNull(result.getCalculatedHash(), "Hash recalculé ne doit pas être null");
-        assertEquals(result.getStoredHash(), result.getCalculatedHash(),
-                "Les hashes doivent être identiques");
+    private LogEntry buildEntry(String id) {
+        return LogEntry.builder()
+                .id(id)
+                .timestamp(System.nanoTime())
+                .level("INFO")
+                .source("TEST")
+                .message("message de test pour " + id)
+                .previousHash(null)
+                .build();
     }
 
-    // ============================================================
-    // TEST 2: Détecter un log manquant
-    // ============================================================
-
-    @Test
-    @DisplayName("Détecter un log manquant")
-    void testVerifyMissingLog() throws CryptoException {
-        // Vérifier un log qui n'existe pas
-        String fakeId = UUID.randomUUID().toString();
-
-        VerificationResult result = auditVerifier.verify(fakeId);
-
-        // Assertions
-        assertEquals(VerificationResult.VerificationStatus.MISSING_LOG, result.getStatus(),
-                "Le statut doit être MISSING_LOG");
-        assertFalse(result.isValid(), "Le log ne doit pas être valide");
+    /** Construit un log dont le hash stocké ET la preuve Merkle sont cohérents (donc VALID). */
+    private LogEntry buildValidEntry(String id) throws Exception {
+        LogEntry entry = buildEntry(id);
+        entry.setContentHash(crypto.hash(entry.toHashableString()));
+        entry.setMerkleProof("{\"logIndex\":0,\"pathLength\":0,\"valid\":true}");
+        entry.setMerkleRoot("racineMerkleValide1234567890");
+        return entry;
     }
 
-    // ============================================================
-    // TEST 3: Auditer tous les logs
-    // ============================================================
+    // ================= verify() =================
 
     @Test
-    @DisplayName("Auditer tous les logs")
-    void testAuditAll() throws Exception {
-        // Créer 3 logs
-        loggingService.log("INFO", "AUTH", "Login 1");
-        loggingService.log("ERROR", "AUTH", "Login 2");
-        loggingService.log("WARN", "AUTH", "Login 3");
+    void verify_logInexistant_retourneMissingLog() throws Exception {
+        when(storage.findById("inconnu")).thenReturn(Optional.empty());
 
-        // Vérifier le nombre de logs
-        var allLogs = storage.findAll();
-        assertEquals(3, allLogs.size(), "Doit avoir exactement 3 logs");
+        VerificationResult result = auditVerifier.verify("inconnu");
 
-        // Auditer
+        assertEquals(VerificationResult.VerificationStatus.MISSING_LOG, result.getStatus());
+        assertFalse(result.isValid());
+    }
+
+    @Test
+    void verify_hashModifie_retourneHashMismatch() throws Exception {
+        LogEntry entry = buildEntry("log-1");
+        entry.setContentHash("hashFalsifie1234567890"); // ne correspond pas au vrai calcul
+        when(storage.findById("log-1")).thenReturn(Optional.of(entry));
+
+        VerificationResult result = auditVerifier.verify("log-1");
+
+        assertEquals(VerificationResult.VerificationStatus.HASH_MISMATCH, result.getStatus());
+        assertFalse(result.isValid());
+        assertNotNull(result.getErrorDetails());
+    }
+
+    @Test
+    void verify_merkleProofManquante_retourneMerkleInvalid() throws Exception {
+        LogEntry entry = buildEntry("log-1");
+        entry.setContentHash(crypto.hash(entry.toHashableString()));
+        // merkleProof et merkleRoot restent null
+        when(storage.findById("log-1")).thenReturn(Optional.of(entry));
+
+        VerificationResult result = auditVerifier.verify("log-1");
+
+        assertEquals(VerificationResult.VerificationStatus.MERKLE_INVALID, result.getStatus());
+        assertFalse(result.isValid());
+    }
+
+    @Test
+    void verify_merkleRootManquant_retourneMerkleInvalid() throws Exception {
+        LogEntry entry = buildEntry("log-1");
+        entry.setContentHash(crypto.hash(entry.toHashableString()));
+        entry.setMerkleProof("{\"logIndex\":0}");
+        // merkleRoot reste null
+        when(storage.findById("log-1")).thenReturn(Optional.of(entry));
+
+        VerificationResult result = auditVerifier.verify("log-1");
+
+        assertEquals(VerificationResult.VerificationStatus.MERKLE_INVALID, result.getStatus());
+    }
+
+    @Test
+    void verify_logIntegre_retourneValid() throws Exception {
+        LogEntry entry = buildValidEntry("log-1");
+        when(storage.findById("log-1")).thenReturn(Optional.of(entry));
+
+        VerificationResult result = auditVerifier.verify("log-1");
+
+        assertEquals(VerificationResult.VerificationStatus.VALID, result.getStatus());
+        assertTrue(result.isValid());
+    }
+
+    @Test
+    void verify_erreurStorage_retourneStatutError() throws Exception {
+        when(storage.findById("log-1")).thenThrow(new RuntimeException("BD indisponible"));
+
+        VerificationResult result = auditVerifier.verify("log-1");
+
+        assertEquals(VerificationResult.VerificationStatus.ERROR, result.getStatus());
+        assertNotNull(result.getErrorDetails());
+    }
+
+    // ================= auditAll() =================
+
+    @Test
+    void auditAll_aucunLog_statutSecure() throws Exception {
+        when(storage.findAll()).thenReturn(List.of());
+
         TamperingReport report = auditVerifier.auditAll();
 
-        // Assertions
-        assertNotNull(report, "Le rapport ne doit pas être null");
-        assertEquals(3, report.getTotalLogsVerified(), "Total logs vérifiés = 3");
-        assertEquals(3, report.getValidLogs(), "Tous les logs doivent être valides");
-        assertEquals(0, report.getInvalidLogs(), "Pas de logs invalides");
-        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus(),
-                "L'état doit être SECURE");
-        assertEquals(100.0, report.getIntegrityPercentage(),
-                "L'intégrité doit être 100%");
+        assertEquals(0, report.getTotalLogsVerified());
+        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus());
     }
 
-    // ============================================================
-    // TEST 4: Auditer par source spécifique
-    // ============================================================
+    @Test
+    void auditAll_tousLogsValides_statutSecure() throws Exception {
+        LogEntry e1 = buildValidEntry("log-1");
+        LogEntry e2 = buildValidEntry("log-2");
+        when(storage.findAll()).thenReturn(List.of(e1, e2));
+        when(storage.findById("log-1")).thenReturn(Optional.of(e1));
+        when(storage.findById("log-2")).thenReturn(Optional.of(e2));
+
+        TamperingReport report = auditVerifier.auditAll();
+
+        assertEquals(2, report.getValidLogs());
+        assertEquals(0, report.getInvalidLogs());
+        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus());
+    }
 
     @Test
-    @DisplayName("Auditer par source spécifique")
-    void testAuditBySource() throws Exception {
-        // Créer des logs de sources différentes
-        loggingService.log("INFO", "AUTH", "Auth log 1");
-        loggingService.log("ERROR", "DATABASE", "DB log");
-        loggingService.log("WARN", "AUTH", "Auth log 2");
+    void auditAll_peuDeLogsInvalides_statutSuspect() throws Exception {
+        // 1 invalide sur 20 = 5% <= 10% -> SUSPECT
+        List<LogEntry> entries = new ArrayList<>();
+        for (int i = 0; i < 19; i++) {
+            LogEntry e = buildValidEntry("log-" + i);
+            entries.add(e);
+            when(storage.findById("log-" + i)).thenReturn(Optional.of(e));
+        }
+        LogEntry invalide = buildEntry("log-invalide");
+        invalide.setContentHash("hashCasse1234567890");
+        entries.add(invalide);
+        when(storage.findById("log-invalide")).thenReturn(Optional.of(invalide));
+        when(storage.findAll()).thenReturn(entries);
 
-        // Vérifier le nombre total
-        var allLogs = storage.findAll();
-        assertEquals(3, allLogs.size(), "Doit avoir exactement 3 logs total");
+        TamperingReport report = auditVerifier.auditAll();
 
-        // Auditer par source
+        assertEquals(19, report.getValidLogs());
+        assertEquals(1, report.getInvalidLogs());
+        assertEquals(1, report.getHashMismatches());
+        assertEquals(TamperingReport.AuditStatus.SUSPECT, report.getAuditStatus());
+    }
+
+    @Test
+    void auditAll_beaucoupDeLogsInvalides_statutCompromised() throws Exception {
+        // 5 invalides sur 5 = 100% -> COMPROMISED
+        List<LogEntry> entries = new ArrayList<>();
+        for (int i = 0; i < 5; i++) {
+            LogEntry e = buildEntry("log-" + i);
+            e.setContentHash("hashCasse" + i);
+            entries.add(e);
+            when(storage.findById("log-" + i)).thenReturn(Optional.of(e));
+        }
+        when(storage.findAll()).thenReturn(entries);
+
+        TamperingReport report = auditVerifier.auditAll();
+
+        assertEquals(5, report.getInvalidLogs());
+        assertEquals(5, report.getHashMismatches());
+        assertEquals(TamperingReport.AuditStatus.COMPROMISED, report.getAuditStatus());
+    }
+
+    @Test
+    void auditAll_echecMerkle_estComptabiliseSeparementDesHashMismatches() throws Exception {
+        LogEntry e = buildEntry("log-1");
+        e.setContentHash(crypto.hash(e.toHashableString())); // hash OK
+        // pas de merkleProof -> MERKLE_INVALID, pas HASH_MISMATCH
+        when(storage.findAll()).thenReturn(List.of(e));
+        when(storage.findById("log-1")).thenReturn(Optional.of(e));
+
+        TamperingReport report = auditVerifier.auditAll();
+
+        assertEquals(1, report.getMerkleFailures());
+        assertEquals(0, report.getHashMismatches());
+    }
+
+    // ================= auditBySource() =================
+
+    @Test
+    void auditBySource_tousValides_statutSecure() throws Exception {
+        LogEntry e = buildValidEntry("log-1");
+        when(storage.findBySource("AUTH")).thenReturn(List.of(e));
+        when(storage.findById("log-1")).thenReturn(Optional.of(e));
+
         TamperingReport report = auditVerifier.auditBySource("AUTH");
 
-        // Assertions
-        assertNotNull(report, "Le rapport ne doit pas être null");
-        assertEquals(2, report.getTotalLogsVerified(),
-                "Doit avoir 2 logs AUTH");
-        assertEquals(2, report.getValidLogs(),
-                "Tous les logs AUTH doivent être valides");
-        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus(),
-                "L'état doit être SECURE pour AUTH");
+        assertEquals(1, report.getValidLogs());
+        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus());
     }
 
-    // ============================================================
-    // TEST 5: Auditer par niveau spécifique
-    // ============================================================
-
     @Test
-    @DisplayName("Auditer par niveau spécifique")
-    void testAuditByLevel() throws Exception {
-        // Créer des logs de niveaux différents
-        loggingService.log("INFO", "AUTH", "Info log");
-        loggingService.log("ERROR", "AUTH", "Error log 1");
-        loggingService.log("ERROR", "DATABASE", "Error log 2");
-        loggingService.log("WARN", "AUTH", "Warn log");
+    void auditBySource_avecLogInvalide_statutSuspect() throws Exception {
+        LogEntry e = buildEntry("log-1");
+        e.setContentHash("hashCasse1234567890");
+        when(storage.findBySource("AUTH")).thenReturn(List.of(e));
+        when(storage.findById("log-1")).thenReturn(Optional.of(e));
 
-        // Vérifier le nombre total
-        var allLogs = storage.findAll();
-        assertEquals(4, allLogs.size(), "Doit avoir exactement 4 logs total");
+        TamperingReport report = auditVerifier.auditBySource("AUTH");
 
-        // Auditer par niveau
-        TamperingReport report = auditVerifier.auditAll();
-
-        // Assertions
-        assertEquals(4, report.getTotalLogsVerified(), "Total logs = 4");
-        assertEquals(4, report.getValidLogs(), "Tous les logs doivent être valides");
+        assertEquals(1, report.getInvalidLogs());
+        assertEquals(TamperingReport.AuditStatus.SUSPECT, report.getAuditStatus());
     }
 
-    // ============================================================
-    // TEST 6: Générer un rapport d'audit
-    // ============================================================
+    // ================= analyzeTampering() =================
 
     @Test
-    @DisplayName("Générer un rapport d'audit avec analyse")
-    void testGenerateReport() throws Exception {
-        // Créer des logs
-        loggingService.log("INFO", "AUTH", "Test log 1");
-        loggingService.log("ERROR", "AUTH", "Test log 2");
+    void analyzeTampering_aucuneAnomalie_neListePasDAnomalies() {
+        TamperingReport report = TamperingReport.builder()
+                .totalLogsVerified(1)
+                .validLogs(1)
+                .invalidLogs(0)
+                .auditStatus(TamperingReport.AuditStatus.SECURE)
+                .build();
+        report.setSummary(report.generateSummary());
 
-        // Auditer
-        TamperingReport report = auditVerifier.auditAll();
-
-        // Générer l'analyse
         String analysis = auditVerifier.analyzeTampering(report);
 
-        // Assertions
-        assertNotNull(analysis, "L'analyse ne doit pas être null");
-        assertTrue(analysis.contains("RAPPORT D'AUDIT"),
-                "Le rapport doit contenir le titre");
-        assertTrue(analysis.contains("SECURE") || analysis.contains("✅"),
-                "L'état doit être SECURE");
-        assertNotNull(report.getSummary(), "Le résumé ne doit pas être null");
+        assertFalse(analysis.contains("ANOMALIES DÉTECTÉES"));
     }
 
-    // ============================================================
-    // TEST 7: Vérifier la structure du rapport
-    // ============================================================
-
     @Test
-    @DisplayName("Vérifier la structure du rapport")
-    void testReportStructure() throws Exception {
-        // Créer 3 logs
-        loggingService.log("INFO", "AUTH", "Log 1");
-        loggingService.log("ERROR", "AUTH", "Log 2");
-        loggingService.log("WARN", "AUTH", "Log 3");
+    void analyzeTampering_avecAnomalies_lesListeAvecDetails() {
+        VerificationResult invalide = VerificationResult.builder()
+                .logId("log-invalide-1234567890")
+                .status(VerificationResult.VerificationStatus.HASH_MISMATCH)
+                .storedHash("a")
+                .calculatedHash("b")
+                .merkleProofValid(false)
+                .errorDetails("Détail de l'anomalie")
+                .build();
 
-        // Auditer
-        TamperingReport report = auditVerifier.auditAll();
+        TamperingReport report = TamperingReport.builder()
+                .totalLogsVerified(1)
+                .validLogs(0)
+                .invalidLogs(1)
+                .auditStatus(TamperingReport.AuditStatus.SUSPECT)
+                .build();
+        report.addResult(invalide);
+        report.setSummary(report.generateSummary());
 
-        // Assertions sur la structure
-        assertNotNull(report.getResults(), "Les résultats ne doivent pas être null");
-        assertEquals(3, report.getResults().size(), "Doit avoir 3 résultats");
+        String analysis = auditVerifier.analyzeTampering(report);
 
-        // Chaque résultat doit être valide
-        for (VerificationResult result : report.getResults()) {
-            assertNotNull(result.getLogId(), "LogId ne doit pas être null");
-            assertNotNull(result.getStatus(), "Status ne doit pas être null");
-            assertTrue(result.isValid(), "Le résultat doit être valide");
-        }
-    }
-
-    // ============================================================
-    // TEST 8: Performance avec 10 logs
-    // ============================================================
-
-    @Test
-    @DisplayName("Performance avec 10 logs")
-    void testPerformanceWith10Logs() throws Exception {
-        // Créer 10 logs
-        long startCreate = System.currentTimeMillis();
-        for (int i = 0; i < 10; i++) {
-            loggingService.log("INFO", "TEST", "Log " + i);
-        }
-        long durationCreate = System.currentTimeMillis() - startCreate;
-
-        // Auditer
-        long startAudit = System.currentTimeMillis();
-        TamperingReport report = auditVerifier.auditAll();
-        long durationAudit = System.currentTimeMillis() - startAudit;
-
-        // Assertions
-        assertEquals(10, report.getTotalLogsVerified(), "Total logs = 10");
-        assertEquals(10, report.getValidLogs(), "Tous les logs valides");
-
-        // Performance checks (juste afficher, pas de limite stricte)
-        System.out.println("10 logs création: " + durationCreate + " ms");
-        System.out.println("10 logs audit: " + durationAudit + " ms");
-    }
-
-    // ============================================================
-    // TEST 9: État SECURE vs SUSPECT
-    // ============================================================
-
-    @Test
-    @DisplayName("État SECURE vs SUSPECT")
-    void testAuditStatus() throws Exception {
-        // Créer 5 logs valides
-        for (int i = 0; i < 5; i++) {
-            loggingService.log("INFO", "AUTH", "Log " + i);
-        }
-
-        // Auditer
-        TamperingReport report = auditVerifier.auditAll();
-
-        // Assertions
-        assertEquals(5, report.getTotalLogsVerified());
-        assertEquals(5, report.getValidLogs());
-        assertEquals(0, report.getInvalidLogs());
-        assertEquals(TamperingReport.AuditStatus.SECURE, report.getAuditStatus(),
-                "Doit être SECURE quand 0 invalid");
+        assertTrue(analysis.contains("ANOMALIES DÉTECTÉES"));
+        assertTrue(analysis.contains("Détail de l'anomalie"));
     }
 }

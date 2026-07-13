@@ -8,7 +8,10 @@ import picocli.CommandLine.Option;
 import picocli.CommandLine.Parameters;
 
 /**
- * Commande: audit audit-source AUTH
+ * Commande {@code audit-source} : audite tous les logs d'une source donnée via
+ * {@link AuditVerifier#auditBySource(String)} et affiche un rapport restreint à cette source.
+ *
+ * Exemple : {@code audit audit-source AUTH}
  */
 @Command(
         name = "audit-source",
@@ -17,12 +20,14 @@ import picocli.CommandLine.Parameters;
 )
 public class AuditSourceCommand implements Runnable {
 
+    /** Source à auditer (ex: AUTH, DATABASE), paramètre positionnel requis. */
     @Parameters(
             index = "0",
             description = "Source (ex: AUTH, DATABASE)"
     )
     private String source;
 
+    /** URL JDBC de la base de données à interroger. */
     @Option(
             names = {"-u", "--url"},
             description = "URL de la BD",
@@ -30,6 +35,7 @@ public class AuditSourceCommand implements Runnable {
     )
     private String dbUrl;
 
+    /** Utilisateur de connexion à la base de données. */
     @Option(
             names = {"-U", "--user"},
             description = "Utilisateur BD",
@@ -37,6 +43,7 @@ public class AuditSourceCommand implements Runnable {
     )
     private String dbUser;
 
+    /** Mot de passe de connexion à la base de données. */
     @Option(
             names = {"-P", "--password"},
             description = "Mot de passe BD",
@@ -44,6 +51,10 @@ public class AuditSourceCommand implements Runnable {
     )
     private String dbPassword;
 
+    /**
+     * Audite tous les logs de {@link #source} et affiche le rapport
+     * (total, valides/invalides, % d'intégrité, état, durée).
+     */
     @Override
     public void run() {
         try {

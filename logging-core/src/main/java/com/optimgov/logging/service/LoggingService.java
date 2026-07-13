@@ -32,18 +32,32 @@ import java.util.UUID;
 @Getter
 public class LoggingService {
 
+    /** Configuration active du service (stockage, RFC 3161, Merkle tree). */
     private final LoggingConfig config;
+    /** Moteur de hachage utilisé pour calculer les {@code contentHash}. */
     private final CryptoEngine cryptoEngine;
+    /** Backend de persistance des logs. */
     private final LogStorage storage;
+    /** Service d'horodatage certifié RFC 3161, {@code null} si désactivé dans la configuration. */
     private final RFC3161Service rfc3161Service;
+    /** Arbre de Merkle maintenu en mémoire pour générer les preuves d'inclusion. */
     private final MerkleTree merkleTree;
 
+    /** Hash du dernier log écrit, utilisé comme {@code previousHash} du prochain log. */
     private String lastHash;
+    /** Nombre total de logs écrits (existants + créés durant cette session). */
     private long entryCount;
-    private List<String> logHashes;  // pour Merkle Tree
+    /** Historique ordonné des {@code contentHash}, utilisé pour reconstruire le Merkle tree. */
+    private List<String> logHashes;
 
     /**
-     * Constructeur avec initialisation.
+     * Initialise le service : crée le backend de stockage configuré, le moteur de hachage,
+     * le service RFC 3161 (si activé), et recharge la chaîne de hash existante depuis la base
+     * pour préserver le chaînage entre plusieurs exécutions de l'application.
+     *
+     * @param config configuration du service (stockage, RFC 3161, Merkle tree), non nulle
+     * @throws IllegalArgumentException si {@code config} est {@code null}
+     * @throws Exception si l'initialisation du stockage échoue
      */
     public LoggingService(LoggingConfig config) throws Exception {
         if (config == null) {
@@ -75,7 +89,17 @@ public class LoggingService {
     }
 
     /**
-     * Enregistre un log avec hash, RFC 3161, et Merkle Tree.
+     * Enregistre un nouveau log : calcule son hash SHA-256 (chaîné au précédent), obtient
+     * un horodatage certifié RFC 3161 si activé, met à jour l'arbre de Merkle et persiste
+     * l'entrée en base.
+     *
+     * <p>Une indisponibilité du TSA (RFC 3161) n'empêche pas l'écriture du log : l'échec est
+     * simplement loggé en avertissement et le log est sauvegardé sans {@code timestampToken}.
+     *
+     * @param level niveau du log (ex: INFO, WARN, ERROR)
+     * @param source composant ou classe source du log
+     * @param message message du log
+     * @throws Exception si le hachage ou la sauvegarde en base échoue
      */
     public void log(String level, String source, String message) throws Exception {
         // Étape 1: Créer LogEntry
@@ -143,7 +167,13 @@ public class LoggingService {
     }
 
     /**
-     * Initialise le storage.
+     * Crée et initialise le backend de stockage correspondant à {@link LoggingConfig#getStorageType()}.
+     *
+     * @param config configuration contenant le type de stockage et les paramètres de connexion
+     * @return le storage initialisé (schéma créé)
+     * @throws Exception si la connexion ou l'initialisation du schéma échoue
+     * @throws UnsupportedOperationException si le type de stockage est MongoDB (non implémenté)
+     * @throws IllegalArgumentException si le type de stockage est inconnu
      */
     private LogStorage initializeStorage(LoggingConfig config) throws Exception {
         switch (config.getStorageType()) {
@@ -167,8 +197,10 @@ public class LoggingService {
     }
 
     /**
-     * ✅ Charge le dernier hash depuis la BD
-     * pour maintenir le chaînage entre appels CLI
+     * Charge les logs existants depuis la base pour restaurer {@link #lastHash}, {@link #entryCount}
+     * et {@link #logHashes}, et reconstruit l'arbre de Merkle. Nécessaire pour maintenir le
+     * chaînage de hash entre plusieurs exécutions (ex: appels successifs du CLI).
+     * Une erreur de chargement est loguée en avertissement mais ne fait pas échouer la construction.
      */
     private void initializeFromExistingLogs() {
         try {
@@ -209,7 +241,10 @@ public class LoggingService {
     }
 
     /**
-     * NOUVEAU - Sérialise une preuve Merkle en JSON.
+     * Sérialise une preuve Merkle en une chaîne JSON minimale, stockée avec le log.
+     *
+     * @param proof la preuve Merkle générée pour le log courant
+     * @return une chaîne JSON contenant {@code logIndex}, {@code pathLength} et {@code valid}
      */
     private String serializeProof(MerkleProof proof) {
         // Format simple: JSON-like string
@@ -222,14 +257,18 @@ public class LoggingService {
     }
 
     /**
-     * NOUVEAU - Retourne le Merkle Root (empreinte de tous les logs).
+     * Retourne le Merkle Root courant (empreinte cryptographique de tous les logs écrits jusqu'ici).
+     *
+     * @return le hash racine de l'arbre de Merkle, ou {@code null} si aucun log n'a encore été écrit
      */
     public String getMerkleRoot() {
         return merkleTree.getRootHash();
     }
 
     /**
-     * NOUVEAU - Retourne le nombre de logs dans l'arbre Merkle.
+     * Retourne le nombre de logs actuellement inclus dans l'arbre de Merkle.
+     *
+     * @return le nombre de feuilles de l'arbre de Merkle
      */
     public int getMerkleTreeSize() {
         return logHashes.size();

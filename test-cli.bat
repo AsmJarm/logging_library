@@ -3,11 +3,11 @@ chcp 65001 >nul
 setlocal enabledelayedexpansion
 
 set JAR=audit-cli\target\audit-cli.jar
-set DB_URL=jdbc:postgresql://localhost:5432/audit_db
+set DB_URL=jdbc:postgresql://localhost:5432/audit_as
 set DB_USER=postgres
 set DB_PASS=asmae2003
 
-:: ✅ FIX: JAVA = juste le jar, DB_OPTS = options BD separees
+:: JAVA = juste le jar, DB_OPTS = options BD separees
 set JAVA=java -jar %JAR%
 set DB_OPTS=--url %DB_URL% --user %DB_USER% --password %DB_PASS%
 

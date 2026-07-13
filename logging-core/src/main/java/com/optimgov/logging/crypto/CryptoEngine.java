@@ -9,16 +9,6 @@ package com.optimgov.logging.crypto;
  * - Hachage SHA-256 pour chaque log
  * - Chaînage des hashes: le hash précédent est inclus dans le suivant
  * - Si quelqu'un modifie UN log, toute la chaîne devient invalide
- *
- * Exemple:
- * Log 1: "User login" → hash = a7f3e2d1
- * Log 2: "Payment €500" → hash calculé avec previousHash=a7f3e2d1 → b9d4c5e8
- * Log 3: "Logout" → hash calculé avec previousHash=b9d4c5e8 → f1e2d3c4
- *
- * Si quelqu'un modifie Log 2 en "Payment €5000":
- * - Nouveau hash de Log 2 ≠ b9d4c5e8
- * - Log 3 ne peut plus être valide (son hash était basé sur b9d4c5e8)
- * → Audit détecte la fraude immédiatement!
  */
 public interface CryptoEngine {
 
