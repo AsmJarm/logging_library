@@ -1,20 +1,20 @@
 # Logging Library - OptimGov
 
-Bibliothèque Java de journalisation cryptographique et auditable, développée dans le cadre d'un PFE (École ESI Rabat) chez **OptimGov**.
+Bibliothèque Java de journalisation cryptographique et auditable, développée dans le cadre d'un PFE (École des sciences de l'information(ESI) Rabat) chez **OptimGov**.
 
-Elle garantit qu'un log, une fois écrit, ne peut pas être modifié sans que la falsification soit détectable — via chaînage de hash SHA-256, un arbre de Merkle et un horodatage certifié RFC 3161.
+Elle garantit qu'un log, une fois écrit, ne peut pas être modifié sans que la falsification soit détectable - via chaînage de hash SHA-256, un arbre de Merkle et un horodatage certifié RFC 3161.
 
 ## Pourquoi ce projet ?
 
 Dans un contexte gouvernemental, un journal d'audit doit pouvoir prouver, devant un tiers, que son contenu n'a pas été altéré après coup. Cette bibliothèque répond à ce besoin avec trois mécanismes d'intégrité complémentaires :
 
-| Mécanisme | Rôle |
-|---|---|
-| **Chaînage de hash** | Chaque log inclut le hash du log précédent (`previousHash`) → modifier un log invalide tous les suivants. |
+| Mécanisme | Rôle                                                                                                                                                                           |
+|---|--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **Chaînage de hash** | Chaque log inclut le hash du log précédent (`previousHash`) → modifier un log invalide tous les suivants.                                                                      |
 | **Arbre de Merkle** | Une empreinte globale (`merkleRoot`) résume l'ensemble des logs ; une preuve d'inclusion (`MerkleProof`) permet de vérifier un log en `O(log n)` sans recalculer tout l'arbre. |
-| **RFC 3161** | Un tiers de confiance (TSA — Time Stamp Authority) certifie l'existence du log à un instant précis, garantissant la non-répudiation temporelle. |
+| **RFC 3161** | Un tiers de confiance (TSA - Time Stamp Authority) certifie l'existence du log à un instant précis, garantissant la non-répudiation temporelle.                                |
 
-## Architecture — 2 modules Maven
+## Architecture - 2 modules Maven
 
 ```
 logging-library/            (pom.xml parent, packaging "pom")
@@ -61,14 +61,14 @@ java -jar audit-cli/target/audit-cli.jar audit-all
 
 ## Documentation
 
-| Document | Public |
-|---|---|
-| [logging-core/README.md](logging-core/README.md) | Développeurs — packages, interfaces, patterns |
-| [audit-cli/README.md](audit-cli/README.md) | Auditeurs / DevOps — commandes CLI |
+| Document | Public                                              |
+|---|-----------------------------------------------------|
+| [logging-core/README.md](logging-core/README.md) | Développeurs - packages, interfaces, patterns       |
+| [audit-cli/README.md](audit-cli/README.md) | Auditeurs / DevOps - commandes CLI                  |
 | [docs/guide-integration.md](docs/guide-integration.md) | Développeurs intégrant la bibliothèque dans une app |
-| [docs/guide-audit-cli.md](docs/guide-audit-cli.md) | Auditeurs utilisant le CLI au quotidien |
-| [docs/exemples/](docs/exemples/) | Exemples de code Java autonomes |
+| [docs/guide-audit-cli.md](docs/guide-audit-cli.md) | Auditeurs utilisant le CLI au quotidien             |
+| [docs/exemples/](docs/exemples/) | Exemples de code Java autonomes                     |
 
 ## Auteure
 
-Asmae Jarm — Ingénieure ESI Rabat, PFE chez OptimGov.
+Asmae Jarmouni - Ingénieure ESI Rabat, PFE chez OptimGov.

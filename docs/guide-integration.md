@@ -1,4 +1,4 @@
-# Guide d'intégration — développeurs
+# Guide d'intégration - développeurs
 
 Ce guide explique comment intégrer `logging-core` dans une application Java pour y ajouter une journalisation cryptographiquement vérifiable.
 
@@ -34,7 +34,7 @@ LoggingConfig config = LoggingConfig.builder()
 
 `databaseUrl` et `databasePassword` sont obligatoires : `build()` lève une `IllegalArgumentException` s'ils manquent. Si `enableTimestamping` est `true` sans `tsaServerUrl`, l'horodatage RFC 3161 reste désactivé (`isTimestampingEnabled()` vérifie les deux).
 
-> `StorageType.MONGODB` existe dans l'enum mais n'est pas implémenté — l'utiliser lève `UnsupportedOperationException` à la construction du service.
+> `StorageType.MONGODB` existe dans l'enum mais n'est pas implémenté - l'utiliser lève `UnsupportedOperationException` à la construction du service.
 
 ## 3. Initialiser le service
 
@@ -102,7 +102,7 @@ Voir [docs/exemples/](exemples/) pour des programmes complets prêts à l'emploi
 
 ## Bonnes pratiques
 
-- **Pool de connexions** : `PostgreSQLStorage` utilise déjà HikariCP en interne (pool max 10, idle min 2) — ne pas créer une instance par log, réutiliser un seul `LoggingService`/`LogStorage` par application.
+- **Pool de connexions** : `PostgreSQLStorage` utilise déjà HikariCP en interne (pool max 10, idle min 2) - ne pas créer une instance par log, réutiliser un seul `LoggingService`/`LogStorage` par application.
 - **TSA** : préférer un TSA de production stable (ex. Sectigo) plutôt que `freetsa.org` en environnement sensible ; prévoir que les appels TSA peuvent ajouter de la latence (timeout interne de 30s).
-- **Secrets** : ne jamais coder en dur `databasePassword` — l'injecter via variables d'environnement ou un gestionnaire de secrets.
+- **Secrets** : ne jamais coder en dur `databasePassword` - l'injecter via variables d'environnement ou un gestionnaire de secrets.
 - **Une seule instance `LoggingService` par processus** : le chaînage de hash (`lastHash`) est maintenu en mémoire ; des instances concurrentes non synchronisées sur la même base peuvent produire des `previousHash` incohérents.

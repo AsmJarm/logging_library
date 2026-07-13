@@ -80,7 +80,7 @@ Méthodes principales : `verify(logId)`, `auditAll()`, `auditBySource(source)`.
 
 ### `config` - configuration
 
-**`LoggingConfig`** (via son `Builder`) configure le stockage (`storageType`, `databaseUrl`, `databaseUser`, `databasePassword`), l'horodatage (`enableTimestamping`, `tsaServerUrl`) et le Merkle tree (`enableMerkleTree`). `databaseUrl` et `databasePassword` sont obligatoires — `build()` lève `IllegalArgumentException` sinon.
+**`LoggingConfig`** (via son `Builder`) configure le stockage (`storageType`, `databaseUrl`, `databaseUser`, `databasePassword`), l'horodatage (`enableTimestamping`, `tsaServerUrl`) et le Merkle tree (`enableMerkleTree`). `databaseUrl` et `databasePassword` sont obligatoires - `build()` lève `IllegalArgumentException` sinon.
 
 **`StorageType`** - enum `POSTGRESQL` / `MONGODB`.
 

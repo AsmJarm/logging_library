@@ -1,4 +1,4 @@
-# Guide d'utilisation du CLI — auditeurs
+# Guide d'utilisation du CLI - auditeurs
 
 Ce guide s'adresse aux personnes chargées de vérifier l'intégrité des journaux (auditeurs internes, équipe sécurité, DevOps), sans nécessairement lire le code Java.
 
@@ -29,7 +29,7 @@ audit> exit
 
 ## Scénarios d'audit typiques
 
-### Scénario 1 — Vérifier un log suspect
+### Scénario 1 - Vérifier un log suspect
 
 Un incident est signalé sur un log précis (identifié par son `logId`, par exemple retrouvé dans les logs applicatifs ou une alerte) :
 
@@ -38,14 +38,14 @@ java -jar audit-cli.jar verify 550e8400-e29b-41d4-a716-446655440000
 ```
 
 Lire le champ `Statut` :
-- **✅ VALIDE** — le hash stocké correspond au hash recalculé, et la preuve Merkle est cohérente. Le log n'a pas été altéré.
-- **❌ INVALIDE** — voir `Status` pour la cause précise :
+- **✅ VALIDE** - le hash stocké correspond au hash recalculé, et la preuve Merkle est cohérente. Le log n'a pas été altéré.
+- **❌ INVALIDE** - voir `Status` pour la cause précise :
   - `HASH_MISMATCH` → le contenu du log a été modifié après écriture.
   - `MERKLE_INVALID` → la preuve d'inclusion dans l'arbre de Merkle est absente ou incohérente.
   - `MISSING_LOG` → l'identifiant ne correspond à aucun log en base (suppression ?).
   - `ERROR` → erreur technique pendant la vérification (voir `Détails`).
 
-### Scénario 2 — Audit périodique complet
+### Scénario 2 - Audit périodique complet
 
 Pour une revue de sécurité globale (ex. audit trimestriel) :
 
@@ -73,7 +73,7 @@ Durée               : 2140 ms
 
 Si des anomalies existent, le rapport liste chaque log invalide avec son ID, son statut, et les hashes stocké/recalculé (16 premiers caractères) pour investigation.
 
-### Scénario 3 — Audit ciblé par source
+### Scénario 3 - Audit ciblé par source
 
 Pour se concentrer sur un composant précis (ex. après un incident sur le module d'authentification) :
 
@@ -85,11 +85,11 @@ Même format de rapport que `audit-all`, restreint aux logs dont le champ `sourc
 
 ## Interpréter l'état global (`AuditStatus`)
 
-| État | Signification | Action recommandée |
-|---|---|---|
-| **SECURE** | 0 anomalie détectée | Aucune action — journal intègre |
-| **SUSPECT** | Moins de 10% des logs invalides | Investiguer les logs listés individuellement — falsification ciblée possible |
-| **COMPROMISED** | 10% ou plus des logs invalides | Alerte sécurité — falsification massive ou problème système (ex. migration de BD corrompue, arbre Merkle non reconstruit) |
+| État | Signification | Action recommandée                                                                                                        |
+|---|---|---------------------------------------------------------------------------------------------------------------------------|
+| **SECURE** | 0 anomalie détectée | Aucune action - journal intègre                                                                                           |
+| **SUSPECT** | Moins de 10% des logs invalides | Investiguer les logs listés individuellement - falsification ciblée possible                                              |
+| **COMPROMISED** | 10% ou plus des logs invalides | Alerte sécurité - falsification massive ou problème système (ex. migration de BD corrompue, arbre Merkle non reconstruit) |
 
 Le pourcentage d'intégrité (`Intégrité`) est calculé comme `logs valides / total × 100`.
 

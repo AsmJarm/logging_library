@@ -13,13 +13,13 @@ La classe principale est `com.optimgov.logging.cli.AuditCli`.
 
 ## Deux modes d'exécution
 
-**Mode direct** — les arguments sont passés en ligne de commande :
+**Mode direct** - les arguments sont passés en ligne de commande :
 
 ```bash
 java -jar audit-cli.jar <commande> [options]
 ```
 
-**Mode interactif** — sans argument, un shell `audit>` se lance :
+**Mode interactif** - sans argument, un shell `audit>` se lance :
 
 ```bash
 java -jar audit-cli.jar
@@ -47,7 +47,7 @@ Le shell découpe la ligne en respectant les guillemets doubles (ex. `"un messag
 
 Toutes les commandes acceptent `-u/--url`, `-U/--user`, `-P/--password` pour la connexion PostgreSQL (défauts : `jdbc:postgresql://localhost:5432/audit_db`, `postgres`, `postgres`).
 
-### `log` — créer un log
+### `log` - créer un log
 
 ```bash
 java -jar audit-cli.jar log --level INFO --source AUTH "User logged in"
@@ -69,7 +69,7 @@ Sortie :
    Message: User logged in
 ```
 
-### `verify` — vérifier un log spécifique
+### `verify` - vérifier un log spécifique
 
 ```bash
 java -jar audit-cli.jar verify <log-id>
@@ -88,7 +88,7 @@ Hash stocké: a7f3e2d1...
 Hash recalculé: a7f3e2d1...
 ```
 
-### `audit-all` — audit complet
+### `audit-all` - audit complet
 
 ```bash
 java -jar audit-cli.jar audit-all
@@ -96,7 +96,7 @@ java -jar audit-cli.jar audit-all
 
 Vérifie tous les logs de la base et affiche un rapport global (total vérifié, valides/invalides, % d'intégrité, état `SECURE`/`SUSPECT`/`COMPROMISED`, durée), avec le détail de chaque log invalide s'il y en a.
 
-### `audit-source` — audit d'une source
+### `audit-source` - audit d'une source
 
 ```bash
 java -jar audit-cli.jar audit-source AUTH
@@ -106,4 +106,4 @@ Même rapport que `audit-all`, filtré sur une source donnée (ex. `AUTH`, `DATA
 
 ## Voir aussi
 
-[Guide d'utilisation du CLI pour les auditeurs](../docs/guide-audit-cli.md) — scénarios pratiques et interprétation des rapports.
+[Guide d'utilisation du CLI pour les auditeurs](../docs/guide-audit-cli.md) - scénarios pratiques et interprétation des rapports.
