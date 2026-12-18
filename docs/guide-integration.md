@@ -104,5 +104,4 @@ See [docs/exemples/](exemples/) for complete, ready-to-use programs.
 
 - **Connection pool**: `PostgreSQLStorage` already uses HikariCP internally (max pool size 10, min idle 2) - do not create one instance per log; reuse a single `LoggingService`/`LogStorage` per application.
 - **TSA**: prefer a stable production TSA (e.g. Sectigo) over `freetsa.org` in sensitive environments; keep in mind that TSA calls can add latency (internal timeout of 30s).
-- **Secrets**: never hardcode `databasePassword` - inject it through environment variables or a secrets manager.
 - **One `LoggingService` instance per process**: the hash chain (`lastHash`) is kept in memory; concurrent, unsynchronized instances on the same database can produce inconsistent `previousHash` values.
