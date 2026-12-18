@@ -1,109 +1,109 @@
 # audit-cli
 
-Outil en ligne de commande (Picocli) pour créer des logs et auditer leur intégrité, packagé en fat-jar exécutable via `logging-core`.
+Command-line tool (Picocli) for creating logs and auditing their integrity, packaged as an executable fat-jar via `logging-core`.
 
 ## Build
 
 ```bash
 mvn clean package
-# Produit : audit-cli/target/audit-cli.jar (nom fixé par maven-shade-plugin)
+# Produces: audit-cli/target/audit-cli.jar (name set by maven-shade-plugin)
 ```
 
-La classe principale est `com.optimgov.logging.cli.AuditCli`.
+The main class is `com.optimgov.logging.cli.AuditCli`.
 
-## Deux modes d'exécution
+## Two execution modes
 
-**Mode direct** - les arguments sont passés en ligne de commande :
+**Direct mode** - arguments are passed on the command line:
 
 ```bash
-java -jar audit-cli.jar <commande> [options]
+java -jar audit-cli.jar <command> [options]
 ```
 
-**Mode interactif** - sans argument, un shell `audit>` se lance :
+**Interactive mode** - with no arguments, an `audit>` shell starts:
 
 ```bash
 java -jar audit-cli.jar
 ```
 ```
 ╔═══════════════════════════════════════════════════╗
-║   Système de Journalisation Auditable             ║
+║   Auditable Logging System                        ║
 ║   Version: 1.0.0                                  ║
 ╠═══════════════════════════════════════════════════╣
-║  Commandes disponibles:                           ║
-║    help                → aide générale            ║
-║    log --help          → aide commande log        ║
-║    audit-all --help    → aide audit global        ║
-║    audit-source --help → aide audit par source    ║
-║    verify --help       → aide vérification        ║
-║    exit / quit         → quitter                  ║
+║  Available commands:                              ║
+║    help                → general help             ║
+║    log --help          → log command help         ║
+║    audit-all --help    → global audit help        ║
+║    audit-source --help → per-source audit help    ║
+║    verify --help       → verification help        ║
+║    exit / quit         → quit                     ║
 ╚═══════════════════════════════════════════════════╝
 
 audit> log --source AUTH "User logged in"
 ```
 
-Le shell découpe la ligne en respectant les guillemets doubles (ex. `"un message avec espaces"`).
+The shell splits the line while respecting double quotes (e.g. `"a message with spaces"`).
 
-## Commandes
+## Commands
 
-Toutes les commandes acceptent `-u/--url`, `-U/--user`, `-P/--password` pour la connexion PostgreSQL (défauts : `jdbc:postgresql://localhost:5432/audit_db`, `postgres`, `postgres`).
+All commands accept `-u/--url`, `-U/--user`, `-P/--password` for the PostgreSQL connection (defaults: `jdbc:postgresql://localhost:5432/audit_db`, `postgres`, `postgres`).
 
-### `log` - créer un log
+### `log` - create a log
 
 ```bash
 java -jar audit-cli.jar log --level INFO --source AUTH "User logged in"
 ```
 
-| Option | Défaut | Description |
+| Option | Default | Description |
 |---|---|---|
-| `-l, --level` | `INFO` | Niveau (INFO, WARN, ERROR) |
-| `-s, --source` | `CLI` | Composant source (ex. AUTH, DATABASE) |
-| *(paramètre positionnel)* | — | Message du log (requis) |
+| `-l, --level` | `INFO` | Level (INFO, WARN, ERROR) |
+| `-s, --source` | `CLI` | Source component (e.g. AUTH, DATABASE) |
+| *(positional parameter)* | — | Log message (required) |
 
-Active l'horodatage RFC 3161 par défaut (TSA : `https://timestamp.sectigo.com`).
+RFC 3161 timestamping is enabled by default (TSA: `https://timestamp.sectigo.com`).
 
-Sortie :
+Output:
 ```
-✅ Log créé avec succès!
-   Niveau: INFO
+✅ Log created successfully!
+   Level: INFO
    Source: AUTH
    Message: User logged in
 ```
 
-### `verify` - vérifier un log spécifique
+### `verify` - verify a specific log
 
 ```bash
 java -jar audit-cli.jar verify <log-id>
 ```
 
-Recalcule le hash du log et vérifie sa preuve Merkle. Sortie :
+Recomputes the log's hash and verifies its Merkle proof. Output:
 ```
 ╔════════════════════════════════════════╗
-║       RÉSULTAT DE VÉRIFICATION          ║
+║         VERIFICATION RESULT             ║
 ╚════════════════════════════════════════╝
 
 Log ID: 550e8400-e29b-41d4-a716-446655440000
-Statut: ✅ VALIDE
+Result: ✅ VALID
 Status: VALID
-Hash stocké: a7f3e2d1...
-Hash recalculé: a7f3e2d1...
+Stored hash: a7f3e2d1...
+Recomputed hash: a7f3e2d1...
 ```
 
-### `audit-all` - audit complet
+### `audit-all` - full audit
 
 ```bash
 java -jar audit-cli.jar audit-all
 ```
 
-Vérifie tous les logs de la base et affiche un rapport global (total vérifié, valides/invalides, % d'intégrité, état `SECURE`/`SUSPECT`/`COMPROMISED`, durée), avec le détail de chaque log invalide s'il y en a.
+Verifies all logs in the database and displays a global report (total verified, valid/invalid, integrity %, `SECURE`/`SUSPECT`/`COMPROMISED` state, duration), with details of each invalid log if there are any.
 
-### `audit-source` - audit d'une source
+### `audit-source` - audit a source
 
 ```bash
 java -jar audit-cli.jar audit-source AUTH
 ```
 
-Même rapport que `audit-all`, filtré sur une source donnée (ex. `AUTH`, `DATABASE`).
+Same report as `audit-all`, filtered on a given source (e.g. `AUTH`, `DATABASE`).
 
-## Voir aussi
+## See also
 
-[Guide d'utilisation du CLI pour les auditeurs](../docs/guide-audit-cli.md) - scénarios pratiques et interprétation des rapports.
+[CLI usage guide for auditors](../docs/guide-audit-cli.md) - practical scenarios and report interpretation.

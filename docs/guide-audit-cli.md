@@ -1,6 +1,6 @@
-# Guide d'utilisation du CLI - auditeurs
+# CLI Usage Guide - Auditors
 
-Ce guide s'adresse aux personnes chargées de vérifier l'intégrité des journaux (auditeurs internes, équipe sécurité, DevOps), sans nécessairement lire le code Java.
+This guide is for people responsible for verifying log integrity (internal auditors, security team, DevOps), without necessarily having to read the Java code.
 
 ## Installation
 
@@ -8,17 +8,17 @@ Ce guide s'adresse aux personnes chargées de vérifier l'intégrité des journa
 mvn clean package -pl audit-cli -am
 ```
 
-Le binaire exécutable se trouve dans `audit-cli/target/audit-cli.jar`. Il embarque toutes ses dépendances (fat-jar).
+The executable binary is located at `audit-cli/target/audit-cli.jar`. It bundles all its dependencies (fat-jar).
 
 ```bash
 java -jar audit-cli/target/audit-cli.jar --help
 ```
 
-Par défaut, le CLI se connecte à `jdbc:postgresql://localhost:5432/audit_db` avec l'utilisateur `postgres`. Adapter avec `-u`, `-U`, `-P` selon l'environnement (voir [audit-cli/README.md](../audit-cli/README.md)).
+By default, the CLI connects to `jdbc:postgresql://localhost:5432/audit_db` with the user `postgres`. Adjust with `-u`, `-U`, `-P` depending on the environment (see [audit-cli/README.md](../audit-cli/README.md)).
 
-## Mode interactif
+## Interactive mode
 
-Pour un usage exploratoire, lancer sans argument ouvre un shell dédié :
+For exploratory use, launching without arguments opens a dedicated shell:
 
 ```bash
 java -jar audit-cli.jar
@@ -27,27 +27,27 @@ audit> verify 550e8400-e29b-41d4-a716-446655440000
 audit> exit
 ```
 
-## Scénarios d'audit typiques
+## Typical audit scenarios
 
-### Scénario 1 - Vérifier un log suspect
+### Scenario 1 - Verify a suspicious log
 
-Un incident est signalé sur un log précis (identifié par son `logId`, par exemple retrouvé dans les logs applicatifs ou une alerte) :
+An incident is reported on a specific log (identified by its `logId`, for example found in application logs or an alert):
 
 ```bash
 java -jar audit-cli.jar verify 550e8400-e29b-41d4-a716-446655440000
 ```
 
-Lire le champ `Statut` :
-- **✅ VALIDE** - le hash stocké correspond au hash recalculé, et la preuve Merkle est cohérente. Le log n'a pas été altéré.
-- **❌ INVALIDE** - voir `Status` pour la cause précise :
-  - `HASH_MISMATCH` → le contenu du log a été modifié après écriture.
-  - `MERKLE_INVALID` → la preuve d'inclusion dans l'arbre de Merkle est absente ou incohérente.
-  - `MISSING_LOG` → l'identifiant ne correspond à aucun log en base (suppression ?).
-  - `ERROR` → erreur technique pendant la vérification (voir `Détails`).
+Read the `Result` field:
+- **✅ VALID** - the stored hash matches the recomputed hash, and the Merkle proof is consistent. The log has not been altered.
+- **❌ INVALID** - see `Status` for the precise cause:
+  - `HASH_MISMATCH` → the log content was modified after being written.
+  - `MERKLE_INVALID` → the inclusion proof in the Merkle tree is missing or inconsistent.
+  - `MISSING_LOG` → the identifier does not match any log in the database (deletion?).
+  - `ERROR` → technical error during verification (see `Details`).
 
-### Scénario 2 - Audit périodique complet
+### Scenario 2 - Full periodic audit
 
-Pour une revue de sécurité globale (ex. audit trimestriel) :
+For a global security review (e.g. quarterly audit):
 
 ```bash
 java -jar audit-cli.jar audit-all
@@ -55,54 +55,54 @@ java -jar audit-cli.jar audit-all
 
 ```
 ╔════════════════════════════════════════════╗
-║        RAPPORT D'AUDIT GLOBAL               ║
+║           GLOBAL AUDIT REPORT               ║
 ╚════════════════════════════════════════════╝
 
-📊 STATISTIQUES:
+📊 STATISTICS:
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Total logs vérifiés : 12450
-Logs valides        : 12450 ✅
-Logs invalides      : 0 ❌
-Intégrité           : 100.0%
-État                : ✅ SECURE - Tous les logs sont intègres
-Durée               : 2140 ms
+Total logs verified : 12450
+Valid logs          : 12450 ✅
+Invalid logs        : 0 ❌
+Integrity           : 100.0%
+State               : ✅ SECURE - All logs are intact
+Duration            : 2140 ms
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
-✅ Tous les logs sont intègres - Aucune anomalie détectée!
+✅ All logs are intact - No anomalies detected!
 ```
 
-Si des anomalies existent, le rapport liste chaque log invalide avec son ID, son statut, et les hashes stocké/recalculé (16 premiers caractères) pour investigation.
+If anomalies exist, the report lists each invalid log with its ID, its status, and the stored/recomputed hashes (first 16 characters) for investigation.
 
-### Scénario 3 - Audit ciblé par source
+### Scenario 3 - Targeted audit by source
 
-Pour se concentrer sur un composant précis (ex. après un incident sur le module d'authentification) :
+To focus on a specific component (e.g. after an incident on the authentication module):
 
 ```bash
 java -jar audit-cli.jar audit-source AUTH
 ```
 
-Même format de rapport que `audit-all`, restreint aux logs dont le champ `source` correspond exactement (ex. `AUTH`, `DATABASE`, `PAYMENT`).
+Same report format as `audit-all`, restricted to logs whose `source` field matches exactly (e.g. `AUTH`, `DATABASE`, `PAYMENT`).
 
-## Interpréter l'état global (`AuditStatus`)
+## Interpreting the global state (`AuditStatus`)
 
-| État | Signification | Action recommandée                                                                                                        |
-|---|---|---------------------------------------------------------------------------------------------------------------------------|
-| **SECURE** | 0 anomalie détectée | Aucune action - journal intègre                                                                                           |
-| **SUSPECT** | Moins de 10% des logs invalides | Investiguer les logs listés individuellement - falsification ciblée possible                                              |
-| **COMPROMISED** | 10% ou plus des logs invalides | Alerte sécurité - falsification massive ou problème système (ex. migration de BD corrompue, arbre Merkle non reconstruit) |
+| State | Meaning | Recommended action |
+|---|---|---|
+| **SECURE** | 0 anomalies detected | No action - log is intact |
+| **SUSPECT** | Less than 10% of logs invalid | Investigate the listed logs individually - targeted tampering possible |
+| **COMPROMISED** | 10% or more of logs invalid | Security alert - mass tampering or system problem (e.g. corrupted database migration, Merkle tree not rebuilt) |
 
-Le pourcentage d'intégrité (`Intégrité`) est calculé comme `logs valides / total × 100`.
+The integrity percentage (`Integrity`) is computed as `valid logs / total × 100`.
 
-## Créer un log de test
+## Create a test log
 
-Pour valider une configuration ou reproduire un scénario :
+To validate a configuration or reproduce a scenario:
 
 ```bash
-java -jar audit-cli.jar log --level INFO --source TEST "Log de validation"
+java -jar audit-cli.jar log --level INFO --source TEST "Validation log"
 ```
 
-## Dépannage courant
+## Common troubleshooting
 
-- **`❌ Erreur: ...` de connexion** → vérifier `-u/-U/-P` et que PostgreSQL est démarré et accessible.
-- **Rapport `MERKLE_INVALID` sur d'anciens logs** → peut survenir si l'arbre de Merkle n'a pas été reconstruit après une opération de maintenance sur la base (import/export) ; distinguer d'une falsification réelle en croisant avec `HASH_MISMATCH`.
-- **Log absent (`MISSING_LOG`)** → vérifier qu'aucune suppression manuelle en base n'a eu lieu ; toute suppression directe (hors du chemin `LoggingService`) casse le chaînage et doit être documentée.
+- **`❌ Error: ...` on connection** → check `-u/-U/-P` and that PostgreSQL is started and reachable.
+- **`MERKLE_INVALID` report on old logs** → can happen if the Merkle tree was not rebuilt after a maintenance operation on the database (import/export); distinguish it from real tampering by cross-checking with `HASH_MISMATCH`.
+- **Missing log (`MISSING_LOG`)** → check that no manual deletion took place in the database; any direct deletion (outside the `LoggingService` path) breaks the chaining and must be documented.

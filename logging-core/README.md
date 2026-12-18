@@ -1,30 +1,30 @@
 # logging-core
 
-Bibliothèque cœur de journalisation cryptographique. Fournit `LoggingService`, le point d'entrée principal, qui orchestre le hachage, l'horodatage certifié, l'arbre de Merkle et le stockage.
+Core library for cryptographic logging. Provides `LoggingService`, the main entry point, which orchestrates hashing, certified timestamping, the Merkle tree, and storage.
 
-## Les 8 packages
+## The 8 packages
 
 ```
-com.optimgov.logging
-├── model      → LogEntry (l'entité log)
-├── crypto     → CryptoEngine + SHA256CryptoEngine (hachage)
-├── rfc3161    → RFC3161Service + DefaultRFC3161Service (horodatage certifié)
+com.example.logging
+├── model      → LogEntry (the log entity)
+├── crypto     → CryptoEngine + SHA256CryptoEngine (hashing)
+├── rfc3161    → RFC3161Service + DefaultRFC3161Service (certified timestamping)
 ├── merkle     → MerkleTree, MerkleTreeBuilder, MerkleTreeNode, MerkleProof
-├── storage    → LogStorage + PostgreSQLStorage (persistance)
+├── storage    → LogStorage + PostgreSQLStorage (persistence)
 ├── audit      → AuditVerifier, VerificationResult, TamperingReport
 ├── config     → LoggingConfig, StorageType
-└── service    → LoggingService (façade / orchestrateur)
+└── service    → LoggingService (facade / orchestrator)
 ```
 
-### `model` - l'entité log
+### `model` - the log entity
 
-`LogEntry` représente une entrée de log immuable et chaînée : `id`, `timestamp`, `level`, `source`, `message`, `previousHash`, `contentHash`, `merkleRoot`, `merkleProof`, et les champs RFC 3161 (`rfc3161Timestamp`, `timestampToken`).
+`LogEntry` represents an immutable, chained log entry: `id`, `timestamp`, `level`, `source`, `message`, `previousHash`, `contentHash`, `merkleRoot`, `merkleProof`, and the RFC 3161 fields (`rfc3161Timestamp`, `timestampToken`).
 
-Deux méthodes clés définissent ce qui est haché :
-- `toHashableString()` → `id|timestamp|level|source|message|previousHash` (utilisée pour `contentHash`)
-- `toMerkleString()` → `id|contentHash|merkleProof` (représentation pour le Merkle tree)
+Two key methods define what gets hashed:
+- `toHashableString()` → `id|timestamp|level|source|message|previousHash` (used for `contentHash`)
+- `toMerkleString()` → `id|contentHash|merkleProof` (representation used for the Merkle tree)
 
-### `crypto` - hachage
+### `crypto` - hashing
 
 ```java
 public interface CryptoEngine {
@@ -32,9 +32,9 @@ public interface CryptoEngine {
 }
 ```
 
-Implémentation : **`SHA256CryptoEngine`** - hachage SHA-256 déterministe (`MessageDigest`), retourne 64 caractères hexadécimaux.
+Implementation: **`SHA256CryptoEngine`** - deterministic SHA-256 hashing (`MessageDigest`), returns 64 hexadecimal characters.
 
-### `rfc3161` - horodatage certifié (TSA)
+### `rfc3161` - certified timestamping (TSA)
 
 ```java
 public interface RFC3161Service {
@@ -43,18 +43,18 @@ public interface RFC3161Service {
 }
 ```
 
-Implémentation : **`DefaultRFC3161Service`** - construit une requête RFC 3161 conforme avec BouncyCastle (`TimeStampRequestGenerator`, `TSPAlgorithms.SHA256`), l'envoie en HTTP POST à un TSA (ex. `https://timestamp.sectigo.com`, `http://freetsa.org/tsc`), parse la réponse (`TimeStampResponse`) et encode le token en Base64.
+Implementation: **`DefaultRFC3161Service`** - builds a compliant RFC 3161 request with BouncyCastle (`TimeStampRequestGenerator`, `TSPAlgorithms.SHA256`), sends it via HTTP POST to a TSA (e.g. `https://timestamp.sectigo.com`, `http://freetsa.org/tsc`), parses the response (`TimeStampResponse`), and encodes the token in Base64.
 
-Si `getTimestamp()` échoue, `LoggingService` continue sans timestamp (le log n'est pas bloqué par une indisponibilité du TSA).
+If `getTimestamp()` fails, `LoggingService` continues without a timestamp (the log is not blocked by a TSA outage).
 
-### `merkle` - preuve d'intégrité globale
+### `merkle` - global integrity proof
 
-- **`MerkleTreeBuilder`** - construit l'arbre de bas en haut : crée une feuille par `contentHash`, combine les nœuds deux par deux (`hash(left + right)`) niveau par niveau jusqu'à une racine unique. Un nombre impair de nœuds fait remonter le dernier directement.
-- **`MerkleTreeNode`** - nœud binaire (`hash`, `left`, `right`, `parent`, `level`), avec `isLeaf()`, `isRoot()`, `getSibling()`.
-- **`MerkleProof`** - preuve d'inclusion : chemin de `ProofNode` (hash du frère + position `LEFT`/`RIGHT`) permettant de recalculer la racine en `O(log n)` sans l'arbre entier. Sa méthode `verify(logHash)` recombine le chemin et compare au `expectedRootHash`.
-- **`MerkleTree`** - **façade** qui expose une API simple (`build()`, `generateProof()`, `getRootHash()`) au-dessus de `MerkleTreeBuilder` et `MerkleTreeNode`.
+- **`MerkleTreeBuilder`** - builds the tree bottom-up: creates one leaf per `contentHash`, combines nodes two by two (`hash(left + right)`) level by level until a single root remains. With an odd number of nodes, the last one is promoted directly to the next level.
+- **`MerkleTreeNode`** - binary node (`hash`, `left`, `right`, `parent`, `level`), with `isLeaf()`, `isRoot()`, `getSibling()`.
+- **`MerkleProof`** - inclusion proof: a path of `ProofNode` (sibling hash + `LEFT`/`RIGHT` position) that lets you recompute the root in `O(log n)` without the whole tree. Its `verify(logHash)` method recombines the path and compares it to `expectedRootHash`.
+- **`MerkleTree`** - **facade** exposing a simple API (`build()`, `generateProof()`, `getRootHash()`) on top of `MerkleTreeBuilder` and `MerkleTreeNode`.
 
-### `storage` - persistance
+### `storage` - persistence
 
 ```java
 public interface LogStorage {
@@ -68,38 +68,38 @@ public interface LogStorage {
 }
 ```
 
-Implémentation : **`PostgreSQLStorage`** - utilise HikariCP pour le pooling de connexions (pool max 10, idle min 2). `MongoDB` est listé dans `StorageType` mais **non implémenté** (`LoggingService` lève `UnsupportedOperationException`).
+Implementation: **`PostgreSQLStorage`** - uses HikariCP for connection pooling (max pool size 10, min idle 2). `MongoDB` is listed in `StorageType` but **not implemented** (`LoggingService` throws `UnsupportedOperationException`).
 
-### `audit` - vérification et détection de falsification
+### `audit` - verification and tampering detection
 
-**`AuditVerifier`** recharge un log, recalcule son hash, vérifie sa preuve Merkle, et produit :
-- **`VerificationResult`** - résultat par log, avec un statut (`VALID`, `HASH_MISMATCH`, `MERKLE_INVALID`, `MISSING_LOG`, `ERROR`).
-- **`TamperingReport`** - rapport agrégé sur plusieurs logs, avec un état global (`SECURE`, `SUSPECT` si <10% d'anomalies, `COMPROMISED` sinon).
+**`AuditVerifier`** reloads a log, recomputes its hash, verifies its Merkle proof, and produces:
+- **`VerificationResult`** - per-log result, with a status (`VALID`, `HASH_MISMATCH`, `MERKLE_INVALID`, `MISSING_LOG`, `ERROR`).
+- **`TamperingReport`** - aggregated report over several logs, with a global state (`SECURE`, `SUSPECT` if <10% anomalies, `COMPROMISED` otherwise).
 
-Méthodes principales : `verify(logId)`, `auditAll()`, `auditBySource(source)`.
+Main methods: `verify(logId)`, `auditAll()`, `auditBySource(source)`.
 
 ### `config` - configuration
 
-**`LoggingConfig`** (via son `Builder`) configure le stockage (`storageType`, `databaseUrl`, `databaseUser`, `databasePassword`), l'horodatage (`enableTimestamping`, `tsaServerUrl`) et le Merkle tree (`enableMerkleTree`). `databaseUrl` et `databasePassword` sont obligatoires - `build()` lève `IllegalArgumentException` sinon.
+**`LoggingConfig`** (via its `Builder`) configures storage (`storageType`, `databaseUrl`, `databaseUser`, `databasePassword`), timestamping (`enableTimestamping`, `tsaServerUrl`), and the Merkle tree (`enableMerkleTree`). `databaseUrl` and `databasePassword` are required - `build()` throws `IllegalArgumentException` otherwise.
 
 **`StorageType`** - enum `POSTGRESQL` / `MONGODB`.
 
-### `service` - le point d'entrée
+### `service` - the entry point
 
-**`LoggingService`** est la façade principale : son constructeur initialise le storage, le moteur crypto, le service RFC 3161 (si activé) et recharge la chaîne de hash existante depuis la BD (pour préserver le chaînage entre exécutions du CLI). Sa méthode `log(level, source, message)` exécute les 5 étapes du flux de vie d'un log (voir [README racine](../README.md)).
+**`LoggingService`** is the main facade: its constructor initializes the storage, the crypto engine, the RFC 3161 service (if enabled), and reloads the existing hash chain from the database (to preserve chaining across CLI runs). Its `log(level, source, message)` method runs the 5 steps of the log lifecycle (see the [root README](../README.md)).
 
-## Patterns de conception
+## Design patterns
 
-| Pattern | Où | Pourquoi |
+| Pattern | Where | Why |
 |---|---|---|
-| **Strategy** | `CryptoEngine`, `RFC3161Service`, `LogStorage` | Chaque interface a une implémentation interchangeable ; `LoggingService.initializeStorage()` sélectionne l'implémentation de stockage selon `StorageType`. |
-| **Builder** | `LoggingConfig.Builder` (manuel, avec validation), `LogEntry`/`MerkleProof`/`MerkleTreeNode`/`VerificationResult`/`TamperingReport` (Lombok `@Builder`) | Construction lisible d'objets à nombreux champs optionnels, avec validation centralisée dans `build()`. |
-| **Facade** | `LoggingService` (orchestre crypto + RFC3161 + Merkle + storage derrière `log()`), `MerkleTree` (masque `MerkleTreeBuilder`/`MerkleTreeNode`) | Simplifie l'utilisation d'un sous-système à plusieurs composants. |
+| **Strategy** | `CryptoEngine`, `RFC3161Service`, `LogStorage` | Each interface has an interchangeable implementation; `LoggingService.initializeStorage()` selects the storage implementation based on `StorageType`. |
+| **Builder** | `LoggingConfig.Builder` (manual, with validation), `LogEntry`/`MerkleProof`/`MerkleTreeNode`/`VerificationResult`/`TamperingReport` (Lombok `@Builder`) | Readable construction of objects with many optional fields, with centralized validation in `build()`. |
+| **Facade** | `LoggingService` (orchestrates crypto + RFC3161 + Merkle + storage behind `log()`), `MerkleTree` (hides `MerkleTreeBuilder`/`MerkleTreeNode`) | Simplifies the use of a subsystem made of several components. |
 
-## Dépendances principales
+## Main dependencies
 
-- BouncyCastle (`bcprov`, `bcpkix`, TSP) - cryptographie et RFC 3161
-- HikariCP - pool de connexions PostgreSQL
-- Apache HttpClient5 - appels HTTP vers le TSA
-- Lombok - réduction du boilerplate (`@Data`, `@Builder`, `@Slf4j`)
-- SLF4J + Logback - journalisation interne
+- BouncyCastle (`bcprov`, `bcpkix`, TSP) - cryptography and RFC 3161
+- HikariCP - PostgreSQL connection pool
+- Apache HttpClient5 - HTTP calls to the TSA
+- Lombok - boilerplate reduction (`@Data`, `@Builder`, `@Slf4j`)
+- SLF4J + Logback - internal logging

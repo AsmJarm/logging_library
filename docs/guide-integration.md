@@ -1,89 +1,89 @@
-# Guide d'intégration - développeurs
+# Integration Guide - Developers
 
-Ce guide explique comment intégrer `logging-core` dans une application Java pour y ajouter une journalisation cryptographiquement vérifiable.
+This guide explains how to integrate `logging-core` into a Java application to add cryptographically verifiable logging.
 
-## 1. Ajouter la dépendance
+## 1. Add the dependency
 
-Depuis un dépôt local (après `mvn install` du projet) :
+From a local repository (after running `mvn install` on the project):
 
 ```xml
 <dependency>
-    <groupId>com.optimgov</groupId>
+    <groupId>com.example</groupId>
     <artifactId>logging-core</artifactId>
     <version>1.0.0</version>
 </dependency>
 ```
 
-Prérequis : Java 17, une base PostgreSQL accessible.
+Requirements: Java 17, an accessible PostgreSQL database.
 
-## 2. Configurer la bibliothèque
+## 2. Configure the library
 
-Toute la configuration passe par `LoggingConfig`, construit avec un `Builder` :
+All configuration goes through `LoggingConfig`, built with a `Builder`:
 
 ```java
 LoggingConfig config = LoggingConfig.builder()
     .storageType(StorageType.POSTGRESQL)
-    .databaseUrl("jdbc:postgresql://localhost:5432/audit_db")   // requis
+    .databaseUrl("jdbc:postgresql://localhost:5432/audit_db")   // required
     .databaseUser("logs_user")
-    .databasePassword("changeme")                               // requis
-    .enableTimestamping(true)                                   // active RFC 3161
+    .databasePassword("changeme")                               // required
+    .enableTimestamping(true)                                   // enables RFC 3161
     .tsaServerUrl("https://timestamp.sectigo.com")
     .enableMerkleTree(true)
     .build();
 ```
 
-`databaseUrl` et `databasePassword` sont obligatoires : `build()` lève une `IllegalArgumentException` s'ils manquent. Si `enableTimestamping` est `true` sans `tsaServerUrl`, l'horodatage RFC 3161 reste désactivé (`isTimestampingEnabled()` vérifie les deux).
+`databaseUrl` and `databasePassword` are required: `build()` throws an `IllegalArgumentException` if they are missing. If `enableTimestamping` is `true` without a `tsaServerUrl`, RFC 3161 timestamping stays disabled (`isTimestampingEnabled()` checks both).
 
-> `StorageType.MONGODB` existe dans l'enum mais n'est pas implémenté - l'utiliser lève `UnsupportedOperationException` à la construction du service.
+> `StorageType.MONGODB` exists in the enum but is not implemented - using it throws `UnsupportedOperationException` when the service is constructed.
 
-## 3. Initialiser le service
+## 3. Initialize the service
 
 ```java
 LoggingService loggingService = new LoggingService(config);
 ```
 
-À la construction, `LoggingService` :
-1. Crée le `LogStorage` correspondant (PostgreSQL) et initialise le schéma.
-2. Instancie `SHA256CryptoEngine` et, si activé, `DefaultRFC3161Service`.
-3. Recharge la chaîne de hash existante depuis la base (`lastHash`, `logHashes`) pour garantir la continuité du chaînage même entre deux exécutions de l'application.
+On construction, `LoggingService`:
+1. Creates the matching `LogStorage` (PostgreSQL) and initializes the schema.
+2. Instantiates `SHA256CryptoEngine` and, if enabled, `DefaultRFC3161Service`.
+3. Reloads the existing hash chain from the database (`lastHash`, `logHashes`) to guarantee chaining continuity even between two runs of the application.
 
-## 4. Écrire des logs
+## 4. Write logs
 
 ```java
 loggingService.log("INFO", "com.example.auth", "User login successful");
 loggingService.log("ERROR", "com.example.payment", "Payment declined: insufficient funds");
 ```
 
-Chaque appel :
-- calcule `contentHash` (SHA-256 de `id|timestamp|level|source|message|previousHash`),
-- obtient un timestamp certifié RFC 3161 si activé (échec non bloquant),
-- met à jour l'arbre de Merkle et génère une preuve d'inclusion,
-- persiste l'entrée complète en base.
+Each call:
+- computes `contentHash` (SHA-256 of `id|timestamp|level|source|message|previousHash`),
+- obtains a certified RFC 3161 timestamp if enabled (a failure is non-blocking),
+- updates the Merkle tree and generates an inclusion proof,
+- persists the complete entry in the database.
 
 ```java
-String racineMerkle = loggingService.getMerkleRoot();       // empreinte globale actuelle
-int nombreLogs = loggingService.getMerkleTreeSize();
+String merkleRoot = loggingService.getMerkleRoot();       // current global fingerprint
+int logCount = loggingService.getMerkleTreeSize();
 ```
 
-## 5. Gestion des exceptions
+## 5. Exception handling
 
-`LoggingService(config)` et `log(...)` déclarent `throws Exception` — dans une application réelle, encapsuler dans des exceptions métier plutôt que de propager `Exception` brut :
+`LoggingService(config)` and `log(...)` declare `throws Exception`. In a real application, wrap them in domain-specific exceptions rather than propagating a raw `Exception`:
 
 ```java
 try {
     loggingService.log("INFO", "AUTH", "User login");
 } catch (CryptoException e) {
-    // échec de hachage — situation anormale, à investiguer
+    // hashing failure - abnormal situation, needs investigation
 } catch (Exception e) {
-    // échec de connexion BD ou autre — dépend du contexte applicatif
+    // database connection failure or other - depends on the application context
 }
 ```
 
-Une indisponibilité du TSA (RFC 3161) **n'interrompt pas** l'écriture du log : elle est loguée en `WARN` et le log est sauvegardé sans `timestampToken`.
+A TSA (RFC 3161) outage **does not interrupt** log writing: it is logged at `WARN` level and the log is saved without a `timestampToken`.
 
-## 6. Vérifier l'intégrité programmatiquement
+## 6. Verify integrity programmatically
 
-Sans passer par le CLI, on peut auditer directement depuis le code applicatif :
+Without going through the CLI, you can audit directly from application code:
 
 ```java
 LogStorage storage = new PostgreSQLStorage(dbUrl, dbUser, dbPassword);
@@ -91,18 +91,18 @@ AuditVerifier verifier = new AuditVerifier(storage);
 
 VerificationResult result = verifier.verify(logId);
 if (!result.isValid()) {
-    // result.getStatus() : HASH_MISMATCH, MERKLE_INVALID, MISSING_LOG, ERROR
+    // result.getStatus(): HASH_MISMATCH, MERKLE_INVALID, MISSING_LOG, ERROR
 }
 
 TamperingReport report = verifier.auditAll();
-// report.getAuditStatus() : SECURE / SUSPECT / COMPROMISED
+// report.getAuditStatus(): SECURE / SUSPECT / COMPROMISED
 ```
 
-Voir [docs/exemples/](exemples/) pour des programmes complets prêts à l'emploi.
+See [docs/exemples/](exemples/) for complete, ready-to-use programs.
 
-## Bonnes pratiques
+## Best practices
 
-- **Pool de connexions** : `PostgreSQLStorage` utilise déjà HikariCP en interne (pool max 10, idle min 2) - ne pas créer une instance par log, réutiliser un seul `LoggingService`/`LogStorage` par application.
-- **TSA** : préférer un TSA de production stable (ex. Sectigo) plutôt que `freetsa.org` en environnement sensible ; prévoir que les appels TSA peuvent ajouter de la latence (timeout interne de 30s).
-- **Secrets** : ne jamais coder en dur `databasePassword` - l'injecter via variables d'environnement ou un gestionnaire de secrets.
-- **Une seule instance `LoggingService` par processus** : le chaînage de hash (`lastHash`) est maintenu en mémoire ; des instances concurrentes non synchronisées sur la même base peuvent produire des `previousHash` incohérents.
+- **Connection pool**: `PostgreSQLStorage` already uses HikariCP internally (max pool size 10, min idle 2) - do not create one instance per log; reuse a single `LoggingService`/`LogStorage` per application.
+- **TSA**: prefer a stable production TSA (e.g. Sectigo) over `freetsa.org` in sensitive environments; keep in mind that TSA calls can add latency (internal timeout of 30s).
+- **Secrets**: never hardcode `databasePassword` - inject it through environment variables or a secrets manager.
+- **One `LoggingService` instance per process**: the hash chain (`lastHash`) is kept in memory; concurrent, unsynchronized instances on the same database can produce inconsistent `previousHash` values.
